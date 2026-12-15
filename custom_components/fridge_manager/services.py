@@ -118,6 +118,14 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
 
 
 def async_register_services(hass: HomeAssistant) -> None:
+    async def refresh_off(call: ServiceCall) -> None:
+        manager = hass.data.get(DOMAIN)
+        if manager is None:
+            raise ServiceValidationError("Fridge Manager n'est pas chargé")
+        hass.async_create_background_task(manager.async_refresh_off(), f"{DOMAIN}_refresh_off")  # ne bloque pas l'appel
+
+    hass.services.async_register(DOMAIN, "refresh_off_db", refresh_off, schema=vol.Schema({}))
+
     def make_handler(fn: _Fn):
         async def handler(call: ServiceCall) -> dict[str, Any] | None:
             manager = hass.data.get(DOMAIN)

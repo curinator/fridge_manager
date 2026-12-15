@@ -4,8 +4,8 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## État (v0.1.0)
 
-- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), WebSocket (`fridge_manager/list`, `fridge_manager/subscribe`), panneau « Congélateurs » (liste par congélateur, ajout, duplication, favoris, gestion congélateurs/tiroirs/durées).
-- À faire : base Open Food Facts locale (recherche), édition/déplacement d'un produit dans le panneau, scan code-barres (reporté).
+- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste par congélateur, ajout, duplication, favoris, gestion congélateurs/tiroirs/durées).
+- À faire : édition/déplacement d'un produit dans le panneau, scan code-barres (reporté).
 
 ## Modèle
 
@@ -19,6 +19,15 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 Écriture uniquement par services (`fridge_manager.*`) ; `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` (réponse de service).
 `add_item`, `update_item`, `consume_item`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `set_category_duration`, `add/remove_favorite`.
 Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; le dernier congélateur est insuppressible.
+
+## Base Open Food Facts (locale)
+
+- Recherche texte dans une base SQLite FTS5 construite depuis l'export CSV d'Open Food Facts (produits vendus en France, avec nom et code) : `/config/fridge_manager_off.db`, ~325 Mo, ~1,18 M de produits. Sans accents ni casse, préfixes acceptés, requêtes d'un seul caractère ignorées.
+- Premier téléchargement manuel : panneau > ⚙ Gérer > Télécharger, ou service `fridge_manager.refresh_off_db`. Le CSV (~1,6 Go) est lu en flux, jamais écrit sur disque. Ensuite, contrôle chaque nuit à 03:30 : mise à jour si la base a plus de 7 jours. En cas d'échec, l'ancienne base reste utilisable.
+- Mesuré sur un HA de dev Docker (Mac) : ~7 min avec journal et fsync SQLite désactivés pendant la construction. Avec journal activé sur le volume monté, la construction n'avait pas fini après ~14 min (interrompue). Non mesuré sur HA Green.
+- La base est dans `/config` : elle est incluse dans les sauvegardes HA.
+- Catégorie du produit déduite des `categories_tags` OFF (sinon « autre »).
+- Données © contributeurs Open Food Facts, licence ODbL (citation obligatoire ; une base dérivée redistribuée doit rester ouverte).
 
 ## Panneau
 

@@ -36,7 +36,7 @@ class FridgeManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.state = null; this.view = "list"; this.freezer = "all"; this.err = ""; this.draft = {};
+    this.state = null; this.view = "list"; this.freezer = "all"; this.err = ""; this.draft = {}; this.results = null;
     this._unsub = null;
   }
   set hass(h) {
@@ -98,7 +98,12 @@ class FridgeManagerPanel extends HTMLElement {
     const locOpts = `<option value="">—</option>` + s.locations.filter((l) => l.freezer_id === fz).map((l) => `<option value="${l.id}" ${l.id === d.location_id ? "selected" : ""}>${esc(l.name)}</option>`).join("");
     const catOpts = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}" ${k === (d.category || "autre") ? "selected" : ""}>${v} (${s.durations[k]} j)</option>`).join("");
     const today = new Date().toLocaleDateString("sv-SE");
-    return `${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
+    const off = s.off;
+    const hits = (this.results || []).map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
+    const search = off.state === "ready"
+      ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div>${this.results ? (hits ? `<div class="chips">${hits}</div>` : '<div class="s">Aucun résultat.</div>') : ""}`
+      : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
+    return `${search}${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}">
       <label>Marque</label><input id="brand" value="${esc(d.brand)}">
       <div class="row"><div><label>Catégorie</label><select id="category">${catOpts}</select></div><div><label>Quantité</label><input id="qty" type="number" min="1" value="${d.qty || 1}"></div></div>
@@ -115,7 +120,10 @@ class FridgeManagerPanel extends HTMLElement {
         ${locs}<div class="row"><input data-newloc="${f.id}" placeholder="Nouveau tiroir"><button class="ico sec" data-a="addloc" data-id="${f.id}">＋</button></div></div>`;
     }).join("");
     const dur = Object.entries(CAT_LABELS).map(([k, v]) => `<div class="row"><span>${v}</span><input data-dur="${k}" type="number" min="1" value="${s.durations[k]}"><button class="ico sec" data-a="setdur" data-id="${k}">OK</button></div>`).join("");
-    return `<h2>Congélateurs et tiroirs</h2>${fz}<div class="row"><input id="newfz" placeholder="Nouveau congélateur"><button data-a="addfz">＋</button></div>
+    const o = s.off;
+    const offTxt = { missing: "Base non installée.", building: "Construction en cours (plusieurs minutes, ~1,6 Go téléchargés)…", ready: `${o.count.toLocaleString("fr-FR")} produits, mise à jour le ${esc((o.updated || "").slice(0, 10))}.` }[o.state];
+    const offBlock = `<h2>Base Open Food Facts (France)</h2><div class="card"><div class="s">${offTxt}${o.error ? ` <span class="over">Erreur : ${esc(o.error)}</span>` : ""}</div><p><button data-a="refreshoff" ${o.state === "building" ? "disabled" : ""}>${o.state === "missing" ? "Télécharger" : "Mettre à jour"}</button></p><div class="s">Données © contributeurs Open Food Facts, licence ODbL. Mise à jour automatique toutes les 7 jours une fois installée.</div></div>`;
+    return `${offBlock}<h2>Congélateurs et tiroirs</h2>${fz}<div class="row"><input id="newfz" placeholder="Nouveau congélateur"><button data-a="addfz">＋</button></div>
       <h2>Durées de conservation (jours)</h2><div class="card">${dur}</div><p class="s">Une durée modifiée ne s'applique qu'aux futurs produits. Seuil d'alerte : ${s.threshold_days} j (Paramètres de l'intégration).</p>`;
   }
 
@@ -125,15 +133,20 @@ class FridgeManagerPanel extends HTMLElement {
     const s = this.state;
     const fzSel = $("#freezer");
     if (fzSel) fzSel.onchange = () => { this.draft = this._readDraft(); this.draft.freezer_id = fzSel.value; this.draft.location_id = ""; this._rendered = null; this._render(true); };
+    const q = $("#q");
+    if (q) q.onkeydown = (e) => { if (e.key === "Enter") this._search(); };
     this.shadowRoot.querySelectorAll("[data-a]").forEach((el) => {
       el.onclick = async () => {
         const a = el.dataset.a, id = el.dataset.id;
-        if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) this.draft = {}; this._keepDraft = false; this._rendered = null; this._render(true); }
+        if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; } this._keepDraft = false; this._rendered = null; this._render(true); }
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._call("consume_item", { item_id: id });
         else if (a === "del") await this._call("remove_item", { item_id: id });
         else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), name: f.name, brand: f.brand, category: f.category, image: f.image }; this._rendered = null; this._render(true); }
+        else if (a === "search") await this._search();
+        else if (a === "pick") { const r = this.results[Number(el.dataset.i)]; this.draft = { ...this._readDraft(), name: r.name, brand: r.brand, category: r.category, image: r.image }; this._rendered = null; this._render(true); }
+        else if (a === "refreshoff") await this._call("refresh_off_db", {});
         else if (a === "save") await this._save();
         else if (a === "addfz") { if (val("#newfz").trim()) await this._call("add_freezer", { name: val("#newfz") }); }
         else if (a === "renfz") await this._call("update_freezer", { freezer_id: id, name: val(`[data-fz="${id}"]`) });
@@ -145,9 +158,16 @@ class FridgeManagerPanel extends HTMLElement {
       };
     });
   }
+  async _search() {
+    this.draft = this._readDraft();
+    this.err = "";
+    try { this.results = await this._hass.callWS({ type: "fridge_manager/search", query: this.draft.q }); }
+    catch (e) { this.err = e.message || String(e); this.results = []; }
+    this._rendered = null; this._render(true);
+  }
   _readDraft() {
     const v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
-    return { ...this.draft, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
+    return { ...this.draft, q: v("#q"), name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
   }
   async _save() {
     const d = this._readDraft();

@@ -4,7 +4,9 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
@@ -28,6 +30,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await manager.async_load()
     hass.data[DOMAIN] = manager
     await async_register_panel(hass)
+
+    @callback
+    def _daily_off_check(_now) -> None:
+        # Mise à jour automatique seulement si une base existe déjà et date de plus de 7 jours.
+        if manager.off_is_stale():
+            hass.async_create_background_task(manager.async_refresh_off(), f"{DOMAIN}_refresh_off")
+
+    entry.async_on_unload(async_track_time_change(hass, _daily_off_check, hour=3, minute=30, second=0))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

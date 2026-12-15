@@ -23,6 +23,7 @@ def _payload(hass: HomeAssistant, manager: Manager) -> dict[str, Any]:
         **inv.data,
         "durations": {c: inv.duration(c) for c in DEFAULT_DURATIONS},  # durées effectives
         "threshold_days": threshold,
+        "off": manager.off,
         "today": dt_util.now().date().isoformat(),
     }
 
@@ -57,6 +58,14 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     push()
 
 
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/search", vol.Required("query"): str})
+@websocket_api.async_response
+async def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if (manager := _manager(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await manager.async_search_off(msg["query"]))
+
+
 def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_search)

@@ -66,3 +66,4 @@ add_favorite:
 remove_favorite:
   fields:
     favorite_id: {required: true, selector: {text: {}}}
+refresh_off_db: {}
