@@ -1,0 +1,62 @@
+"""WebSocket en lecture seule : l'état complet est poussé à chaque changement."""
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
+
+from .const import CONF_THRESHOLD_DAYS, DEFAULT_THRESHOLD_DAYS, DOMAIN, SIGNAL_UPDATED
+from .inventory import DEFAULT_DURATIONS
+from .store import Manager
+
+
+def _payload(hass: HomeAssistant, manager: Manager) -> dict[str, Any]:
+    inv = manager.inventory
+    entries = hass.config_entries.async_entries(DOMAIN)
+    threshold = entries[0].options.get(CONF_THRESHOLD_DAYS, DEFAULT_THRESHOLD_DAYS) if entries else DEFAULT_THRESHOLD_DAYS
+    return {
+        **inv.data,
+        "durations": {c: inv.duration(c) for c in DEFAULT_DURATIONS},  # durées effectives
+        "threshold_days": threshold,
+        "today": dt_util.now().date().isoformat(),
+    }
+
+
+def _manager(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> Manager | None:
+    manager = hass.data.get(DOMAIN)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Fridge Manager n'est pas chargé")
+    return manager
+
+
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/list"})
+@callback
+def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if (manager := _manager(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], _payload(hass, manager))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/subscribe"})
+@callback
+def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if (manager := _manager(hass, connection, msg)) is None:
+        return
+
+    @callback
+    def push() -> None:
+        if (m := hass.data.get(DOMAIN)) is not None:
+            connection.send_message(websocket_api.event_message(msg["id"], _payload(hass, m)))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATED, push)
+    connection.send_result(msg["id"])
+    push()
+
+
+def async_register_websocket(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_list)
+    websocket_api.async_register_command(hass, ws_subscribe)

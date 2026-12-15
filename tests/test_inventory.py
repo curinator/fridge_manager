@@ -106,5 +106,13 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(again.data, self.inv.data)
 
 
+class VersionTest(unittest.TestCase):
+    def test_const_version_matches_manifest(self):
+        import json, re
+        base = pathlib.Path(__file__).parent.parent / "custom_components/fridge_manager"
+        const = re.search(r'VERSION = "([^"]+)"', (base / "const.py").read_text()).group(1)
+        self.assertEqual(const, json.loads((base / "manifest.json").read_text())["version"])
+
+
 if __name__ == "__main__":
     unittest.main()

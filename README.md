@@ -4,8 +4,8 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## État (v0.1.0)
 
-- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours).
-- À faire : panneau (UI), base Open Food Facts locale (recherche), scan code-barres (reporté).
+- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), WebSocket (`fridge_manager/list`, `fridge_manager/subscribe`), panneau « Congélateurs » (liste par congélateur, ajout, duplication, favoris, gestion congélateurs/tiroirs/durées).
+- À faire : base Open Food Facts locale (recherche), édition/déplacement d'un produit dans le panneau, scan code-barres (reporté).
 
 ## Modèle
 
@@ -19,6 +19,10 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 Écriture uniquement par services (`fridge_manager.*`) ; `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` (réponse de service).
 `add_item`, `update_item`, `consume_item`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `set_category_duration`, `add/remove_favorite`.
 Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; le dernier congélateur est insuppressible.
+
+## Panneau
+
+Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Le panneau n'est pas encore testé sur mobile.
 
 ## Capteurs
 
