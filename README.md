@@ -12,7 +12,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 - Congélateurs, tiroirs (par congélateur), produits (`qty` entier >= 1, `expires_on` figée à l'ajout).
 - Durée par catégorie (jours) : catégories fixes, seule la durée est modifiable. Modifier une durée ne recalcule pas les produits existants.
 - Un premier congélateur « Congélateur » est créé si l'inventaire est vide.
-- Stockage : `.storage/fridge_manager.inventory`.
+- Stockage : `.storage/fridge_manager.inventory`. Si le fichier est corrompu, HA le renomme en `.corrupt.<date>` (récupérable à la main) et l'intégration repart d'un inventaire vide : prévoir des sauvegardes HA.
 
 ## Services
 
