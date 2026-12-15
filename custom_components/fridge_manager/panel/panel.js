@@ -54,7 +54,7 @@ class FridgeManagerPanel extends HTMLElement {
   }
   async _call(service, data) {
     this.err = "";
-    try { return await this._hass.callService("fridge_manager", service, data, undefined, false, true); }
+    try { return await this._hass.callService("fridge_manager", service, data); }
     catch (e) { this.err = e.message || String(e); this._render(true); return null; }
   }
 
@@ -63,7 +63,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (!s) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><main class="empty">Chargement…</main>`; return; }
     if (this.view === "add" && !force && this._rendered === "add") return; // ne pas écraser la saisie en cours
     this._rendered = this.view;
-    const title = { list: "Congélateurs", add: "Ajouter un produit", manage: "Gérer" }[this.view];
+    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", add: "Ajouter un produit", manage: "Gérer" }[this.view];
     const back = this.view !== "list" ? `<button data-a="go" data-v="list">←</button>` : "";
     const acts = this.view === "list" ? `<button data-a="go" data-v="manage">⚙</button><button data-a="go" data-v="add">＋</button>` : "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>`;
@@ -84,6 +84,7 @@ class FridgeManagerPanel extends HTMLElement {
         <div class="s">${esc([i.brand, CAT_LABELS[i.category], place].filter(Boolean).join(" · "))}</div>
         <div class="s ${cls}">${esc(i.expires_on)} — ${when}</div></div>
         <button class="ico" data-a="use" data-id="${i.id}" title="Consommer 1">−1</button>
+        <button class="ico sec" data-a="edit" data-id="${i.id}" title="Modifier">✎</button>
         <button class="ico sec" data-a="dup" data-id="${i.id}" title="Dupliquer">⧉</button>
         <button class="ico danger" data-a="del" data-id="${i.id}" title="Supprimer">✕</button></div>`;
     }).join("");
@@ -100,17 +101,18 @@ class FridgeManagerPanel extends HTMLElement {
     const today = new Date().toLocaleDateString("sv-SE");
     const off = s.off;
     const hits = (this.results || []).map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
-    const search = off.state === "ready"
+    const editing = !!d.edit_id;
+    const search = editing ? "" : off.state === "ready"
       ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div>${this.results ? (hits ? `<div class="chips">${hits}</div>` : '<div class="s">Aucun résultat.</div>') : ""}`
       : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
-    return `${search}${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
+    return `${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}">
       <label>Marque</label><input id="brand" value="${esc(d.brand)}">
       <div class="row"><div><label>Catégorie</label><select id="category">${catOpts}</select></div><div><label>Quantité</label><input id="qty" type="number" min="1" value="${d.qty || 1}"></div></div>
       <div class="row"><div><label>Congélateur</label><select id="freezer">${fzOpts}</select></div><div><label>Tiroir</label><select id="location">${locOpts}</select></div></div>
-      <div class="row"><div><label>Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label>Expire le (vide = auto)</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
-      <label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>
-      <p><button data-a="save">Ajouter</button></p>`;
+      <div class="row"><div><label>Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label>Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
+      ${editing ? "" : '<label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>'}
+      <p><button data-a="save">${editing ? "Enregistrer" : "Ajouter"}</button></p>`;
   }
 
   _manage(s) {
@@ -142,6 +144,7 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._call("consume_item", { item_id: id });
         else if (a === "del") await this._call("remove_item", { item_id: id });
+        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), name: f.name, brand: f.brand, category: f.category, image: f.image }; this._rendered = null; this._render(true); }
         else if (a === "search") await this._search();
@@ -167,10 +170,19 @@ class FridgeManagerPanel extends HTMLElement {
   }
   _readDraft() {
     const v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
-    return { ...this.draft, q: v("#q"), name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
+    return { ...this.draft, q: v("#q") || this.draft.q, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
   }
   async _save() {
     const d = this._readDraft();
+    if (d.edit_id) {
+      const upd = { item_id: d.edit_id, name: d.name, brand: d.brand, category: d.category, qty: d.qty };
+      if (d.frozen_on) upd.frozen_on = d.frozen_on;
+      if (d.expires_on) upd.expires_on = d.expires_on;
+      const mv = { item_id: d.edit_id, freezer_id: d.freezer_id };
+      if (d.location_id) mv.location_id = d.location_id;
+      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.view = "list"; this.draft = {}; this._rendered = null; this._render(true); }
+      return;
+    }
     const data = { name: d.name, category: d.category, qty: d.qty, freezer_id: d.freezer_id, frozen_on: d.frozen_on };
     if (d.brand) data.brand = d.brand;
     if (d.image) data.image = d.image;
@@ -182,4 +194,4 @@ class FridgeManagerPanel extends HTMLElement {
     }
   }
 }
-customElements.define("fridge-manager-panel", FridgeManagerPanel);
+if (!customElements.get("fridge-manager-panel")) customElements.define("fridge-manager-panel", FridgeManagerPanel); // idempotent : le module peut être rechargé

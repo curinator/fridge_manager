@@ -136,7 +136,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             except InventoryError as err:
                 raise ServiceValidationError(str(err)) from err
             manager.changed()
-            return result
+            return result if result is not None else {}  # return_response exige un dict, jamais None
 
         return handler
 

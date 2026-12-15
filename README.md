@@ -4,8 +4,8 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## État (v0.1.0)
 
-- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste par congélateur, ajout, duplication, favoris, gestion congélateurs/tiroirs/durées).
-- À faire : édition/déplacement d'un produit dans le panneau, scan code-barres (reporté).
+- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste par congélateur, ajout, modification/déplacement, duplication, favoris, gestion congélateurs/tiroirs/durées).
+- À faire : scan code-barres (reporté), test mobile du panneau.
 
 ## Modèle
 
