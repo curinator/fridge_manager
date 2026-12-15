@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fridge Manager",
+        "description": "Add the freezer inventory."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "threshold_days": "'Expiring soon' threshold (days)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total": {
+        "name": "Items"
+      },
+      "soon": {
+        "name": "Expiring soon"
+      },
+      "expired": {
+        "name": "Expired"
+      }
+    }
+  }
+}

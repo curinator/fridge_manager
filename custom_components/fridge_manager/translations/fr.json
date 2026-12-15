@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {"user": {"title": "Fridge Manager", "description": "Ajouter l'inventaire de congélateurs."}}
+  },
+  "options": {
+    "step": {"init": {"data": {"threshold_days": "Seuil « bientôt périmé » (jours)"}}}
+  },
+  "entity": {
+    "sensor": {
+      "total": {"name": "Produits"},
+      "soon": {"name": "Bientôt périmés"},
+      "expired": {"name": "Périmés"}
+    }
+  }
+}
