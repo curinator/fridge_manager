@@ -5,7 +5,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 ## État (v0.1.0)
 
 - Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste par congélateur, ajout, modification/déplacement, duplication, favoris, gestion congélateurs/tiroirs/durées).
-- À faire : scan code-barres (reporté), test mobile du panneau.
+- À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
 
 ## Modèle
 
@@ -31,7 +31,7 @@ Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; 
 
 ## Panneau
 
-Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Le panneau n'est pas encore testé sur mobile.
+Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Mode étroit : bouton ☰ pour rouvrir le menu HA. Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
 
 ## Capteurs
 

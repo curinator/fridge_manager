@@ -44,7 +44,7 @@ class FridgeManagerPanel extends HTMLElement {
     this._hass = h;
     if (first) this._subscribe();
   }
-  set narrow(_) {}
+  set narrow(v) { if (this._narrow !== v) { this._narrow = v; if (this.state) { this._rendered = null; this._render(true); } } }
   set route(_) {}
   set panel(_) {}
   disconnectedCallback() { if (this._unsub) { this._unsub(); this._unsub = null; this._hass = null; } }
@@ -64,7 +64,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (this.view === "add" && !force && this._rendered === "add") return; // ne pas écraser la saisie en cours
     this._rendered = this.view;
     const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", add: "Ajouter un produit", manage: "Gérer" }[this.view];
-    const back = this.view !== "list" ? `<button data-a="go" data-v="list">←</button>` : "";
+    const back = this.view !== "list" ? `<button data-a="go" data-v="list">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
     const acts = this.view === "list" ? `<button data-a="go" data-v="manage">⚙</button><button data-a="go" data-v="add">＋</button>` : "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>`;
     this._bind();
@@ -140,7 +140,8 @@ class FridgeManagerPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-a]").forEach((el) => {
       el.onclick = async () => {
         const a = el.dataset.a, id = el.dataset.id;
-        if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; } this._keepDraft = false; this._rendered = null; this._render(true); }
+        if (a === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+        else if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; } this._keepDraft = false; this._rendered = null; this._render(true); }
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._call("consume_item", { item_id: id });
         else if (a === "del") await this._call("remove_item", { item_id: id });
