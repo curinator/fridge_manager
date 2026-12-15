@@ -131,7 +131,8 @@ def status(db_path: str) -> dict[str, Any]:
         return {"state": "missing", "count": 0, "updated": None}
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        count = con.execute("select count(*) from p").fetchone()[0]
+        # max(rowid) = nombre de produits (table sans suppression) ; count(*) prenait ~18 s à froid sur 1,2 M de lignes
+        count = con.execute("select coalesce(max(rowid), 0) from p").fetchone()[0]
     finally:
         con.close()
     updated = datetime.fromtimestamp(os.path.getmtime(db_path), timezone.utc).isoformat()
