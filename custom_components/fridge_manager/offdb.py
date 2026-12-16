@@ -166,22 +166,14 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
     cap = max(1, min(limit, 50))
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        new = "rk" in {r[0] for r in con.execute("select name from sqlite_master where type = 'table'")}  # sinon base d'ancien format
-        if new:
-            # tri sur la table étroite rk (popularité, fiche complète), puis lecture de p pour les seuls candidats.
-            # shortcut: pas de tri bm25 (`rank`) : il coûte 4 s sur disque lent (volume Docker macOS) contre ~1 s ici ; à rétablir si la pertinence pèse plus que la popularité.
-            rows = con.execute(
-                "select p.code, p.name, p.brand, p.qty, p.cat, p.img, p.generic, p.scans, p.stores from "
-                "(select s.rowid as rid, rk.score as sc from s join rk on rk.rowid = s.rowid where s match ? "
-                "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
-                (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
-            ).fetchall()
-        else:
-            rows = con.execute(
-                "select p.code, p.name, p.brand, p.qty, p.cat, p.img, '', 0, '' from s join p on p.rowid = s.rowid "
-                "where s match ? order by rank limit ?",
-                (match, cap * 20),
-            ).fetchall()
+        # tri sur la table étroite rk (popularité, fiche complète), puis lecture de p pour les seuls candidats.
+        # shortcut: pas de tri bm25 (`rank`) : il coûte 4 s sur disque lent (volume Docker macOS) contre ~1 s ici ; à rétablir si la pertinence pèse plus que la popularité.
+        rows = con.execute(
+            "select p.code, p.name, p.brand, p.qty, p.cat, p.img, p.generic, p.scans, p.stores from "
+            "(select s.rowid as rid, rk.score as sc from s join rk on rk.rowid = s.rowid where s match ? "
+            "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
+            (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
+        ).fetchall()
     finally:
         con.close()
     out: dict[tuple[str, str], dict[str, Any]] = {}
@@ -207,12 +199,14 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
 def status(db_path: str) -> dict[str, Any]:
     if not os.path.exists(db_path):
         return {"state": "missing", "count": 0, "updated": None}
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        # max(rowid) = nombre de produits (table sans suppression) ; count(*) prenait ~18 s à froid sur 1,2 M de lignes
-        count = con.execute("select coalesce(max(rowid), 0) from p").fetchone()[0]
-        outdated = "rk" not in {r[0] for r in con.execute("select name from sqlite_master where type = 'table'")}
-    finally:
-        con.close()
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            # max(rowid) = nombre de produits (table sans suppression) ; count(*) prenait ~18 s à froid sur 1,2 M de lignes
+            count = con.execute("select coalesce(max(rowid), 0) from p").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.DatabaseError as err:  # fichier vide ou corrompu : ne doit pas empêcher l'intégration de démarrer
+        return {"state": "missing", "count": 0, "updated": None, "error": str(err)}
     updated = datetime.fromtimestamp(os.path.getmtime(db_path), timezone.utc).isoformat()
-    return {"state": "ready", "count": count, "updated": updated, "outdated": outdated}
+    return {"state": "ready", "count": count, "updated": updated}

@@ -80,8 +80,6 @@ class OffDbTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.db + ".tmp"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class OffDbRankingTest(unittest.TestCase):
@@ -141,16 +139,11 @@ class OffDbRankingTest(unittest.TestCase):
         r = offdb.search(self.db, "jambon")[0]
         self.assertEqual((r["generic"], r["store"], r["subcategory"]), ("Jambon blanc supérieur", "Carrefour", "Jambons blancs"))
         self.assertEqual(len(offdb.search(self.db, "superieur")), 1)  # generic_name indexé
-        self.assertFalse(offdb.status(self.db)["outdated"])
 
-    def test_old_schema_still_searchable(self):
-        import sqlite3
-        con = sqlite3.connect(self.db)
-        con.execute("create table p(code text primary key, name text, brand text, qty text, cat text, img text)")
-        con.execute("create virtual table s using fts5(name, brand, content='p', content_rowid='rowid')")
-        con.execute("insert into p values('1','Jambon','Herta','1 kg','en:hams','')")
-        con.execute("insert into s(rowid, name, brand) select rowid, name, brand from p")
-        con.commit()
-        con.close()
-        self.assertEqual(offdb.search(self.db, "jambon")[0]["brand"], "Herta")
-        self.assertTrue(offdb.status(self.db)["outdated"])
+    def test_status_empty_file(self):
+        open(self.db, "wb").close()
+        self.assertEqual(offdb.status(self.db)["state"], "missing")
+
+
+if __name__ == "__main__":
+    unittest.main()

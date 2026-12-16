@@ -1,16 +1,14 @@
 """Capteurs globaux : total, bientôt périmés, périmés."""
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_THRESHOLD_DAYS, DEFAULT_THRESHOLD_DAYS, DOMAIN, SIGNAL_UPDATED
@@ -52,9 +50,3 @@ class FridgeSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATED, self.async_write_ha_state))
-        # Les statuts dépendent de la date : rafraîchir après minuit (heure locale HA).
-        self.async_on_remove(async_track_time_change(self.hass, self._midnight, hour=0, minute=0, second=5))
-
-    @callback
-    def _midnight(self, _now: datetime) -> None:
-        self.async_write_ha_state()

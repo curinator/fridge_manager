@@ -89,7 +89,7 @@ class FridgeManagerPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.state = null; this.view = "list"; this.freezer = "all"; this.flt = ""; this.err = ""; this.draft = {}; this.results = null; this.nameSug = [];
-    this.closed = new Set(); this.toast = null; this.detailId = null; this.fzId = null; this.sheet = null; this.nameSug = []; this.nf = { name: "", cnt: 3 };
+    this.closed = new Set(); this.toast = null; this.detailId = null; this.fzId = null; this.sheet = null; this.nf = { name: "", cnt: 3 };
     this._unsub = null;
     // ripple sur tous les boutons (délégation : les boutons sont recréés à chaque rendu)
     this.shadowRoot.addEventListener("pointerdown", (e) => {
@@ -144,6 +144,7 @@ class FridgeManagerPanel extends HTMLElement {
   _render(force) {
     const s = this.state;
     if (!s) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><main class="empty">Chargement…</main>`; return; }
+    if (!force && this.shadowRoot.activeElement?.matches("input,select")) return; // ne pas écraser la saisie en cours
     if ((this.view === "add" || this.view === "newfz") && !force && this._rendered === this.view) return; // ne pas écraser la saisie en cours
     if (this.view === "detail" && !s.items.some((x) => x.id === this.detailId)) { this.view = "list"; this._guard = true; } // produit supprimé ou vidé
     if (this.view === "freezer" && !s.freezers.some((f) => f.id === this.fzId)) { this.view = "manage"; this._guard = true; } // congélateur supprimé
@@ -161,7 +162,8 @@ class FridgeManagerPanel extends HTMLElement {
     const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", history: "Historique", detail: "Détail du produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouveau congélateur", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
     const back = this.view !== "list" ? `<button data-a="back">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
     const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage" aria-label="Paramètres">⚙</button>` : "";
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${esc(title)}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
+    this.shadowRoot.querySelectorAll("img[data-fb]").forEach((img) => img.addEventListener("error", () => { if (img.src !== img.dataset.fb) img.src = img.dataset.fb; }, { once: true })); // repli .400 → .100 sans JS en ligne (XSS)
     this._bind();
   }
 
@@ -265,7 +267,7 @@ class FridgeManagerPanel extends HTMLElement {
   }
 
   _photo(url) {
-    return url ? `<img class="photo" src="${esc(url.replace(/\.100\.jpg$/, ".400.jpg"))}" onerror="this.onerror=null;this.src='${esc(url)}'" alt="">` : "";
+    return url ? `<img class="photo" src="${esc(url.replace(/\.100\.jpg$/, ".400.jpg"))}" data-fb="${esc(url)}" alt="">` : "";
   }
 
   _toast() {
@@ -331,7 +333,7 @@ class FridgeManagerPanel extends HTMLElement {
 
   _manage(s) {
     const o = s.off;
-    const offTxt = { missing: "Base non installée.", building: this._offProgress(o.progress), ready: `${o.count.toLocaleString("fr-FR")} produits, mise à jour le ${esc((o.updated || "").slice(0, 10))}.${o.outdated ? " Ancien format : mettez à jour pour classer par popularité et afficher plus de détails." : ""}` }[o.state];
+    const offTxt = { missing: "Base non installée.", building: this._offProgress(o.progress), ready: `${o.count.toLocaleString("fr-FR")} produits, mise à jour le ${esc((o.updated || "").slice(0, 10))}.` }[o.state];
     const offBlock = `<h2>Base Open Food Facts (France)</h2><div class="card"><div class="s">${offTxt}${o.error ? ` <span class="over">Erreur : ${esc(o.error)}</span>` : ""}</div>${o.state === "building" ? this._offBar(o.progress) : ""}<p><button data-a="refreshoff" ${o.state === "building" ? "disabled" : ""}>${o.state === "missing" ? "Télécharger" : "Mettre à jour"}</button></p><div class="s">Données © contributeurs Open Food Facts, licence ODbL. Mise à jour automatique toutes les 7 jours une fois installée.</div></div>`;
     const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
     const cards = s.freezers.map((f, k) => {

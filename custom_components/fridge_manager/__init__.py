@@ -38,17 +38,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.async_create_background_task(manager.async_refresh_off(), f"{DOMAIN}_refresh_off")
 
     entry.async_on_unload(async_track_time_change(hass, _daily_off_check, hour=3, minute=30, second=0))
+    # Les statuts dépendent de la date : renvoyer l'état (panneau, capteurs) après minuit, heure locale HA.
+    entry.async_on_unload(async_track_time_change(hass, lambda _now: manager._notify(), hour=0, minute=0, second=5))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        await hass.data[DOMAIN].async_flush()  # sinon l'écriture différée peut être perdue
         hass.data.pop(DOMAIN, None)
         async_remove_panel(hass)
     return ok
 
 
-async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    hass.data[DOMAIN]._notify()  # le seuil est relu à chaque calcul : pas de rechargement

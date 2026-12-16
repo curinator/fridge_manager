@@ -19,16 +19,10 @@ from .inventory import Inventory
 _LOGGER = logging.getLogger(__name__)
 
 
-class _Store(Store[dict[str, Any]]):
-    async def _async_migrate_func(self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]) -> dict[str, Any]:
-        # Aucune migration à ce jour ; ajouter ici les étapes quand STORAGE_VERSION augmente.
-        return old_data
-
-
 class Manager:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._store = _Store(hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True)
+        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True)
         self.inventory = Inventory()
         # Dossier média (/media sur HA OS), pas /config : les sauvegardes HA ne peuvent exclure qu'un dossier de base entier
         media = next(iter(hass.config.media_dirs.values()), hass.config.path("media"))
@@ -43,6 +37,9 @@ class Manager:
     def _snapshot(self) -> dict[str, Any]:
         # Copie : selon la version de HA, data_func peut être appelé hors boucle d'événements.
         return copy.deepcopy(self.inventory.data)
+
+    async def async_flush(self) -> None:
+        await self._store.async_save(self._snapshot())
 
     def changed(self) -> None:
         self._store.async_delay_save(self._snapshot, 1)
