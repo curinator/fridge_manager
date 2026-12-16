@@ -203,6 +203,13 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
         "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
         (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
     )
+    # Les tokens trouvés dans le nom/la marque passent avant ceux trouvés seulement dans le nom générique (tri stable : popularité conservée à égalité)
+    norm = lambda x: unicodedata.normalize("NFD", x).encode("ascii", "ignore").decode().casefold()
+    toks = [norm(t) for t in tokens]
+    def named(r: tuple) -> int:
+        words = re.findall(r"\w+", norm(f"{r[1]} {r[2]}"))
+        return sum(any(w.startswith(t) for w in words) for t in toks)
+    rows.sort(key=lambda r: -named(r))
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for c, n, b, q, t, i, g, _scans, st in rows:
         brand = b.split(",")[0].strip()

@@ -56,6 +56,17 @@ class OffDbTest(unittest.TestCase):
         self.assertEqual(offdb.search(self.db, "épinards"), [])
         self.assertEqual([r["name"] for r in offdb.search(self.db, "yaourt")], ["Yaourt nature"])
 
+    def test_name_match_before_generic_match(self):
+        rows = [
+            ["1", "Croque Campagne", "Herta", "200 g", "", "en:france", "i", "Croque au jambon", "500", "", ""],
+            ["2", "Jambon blanc", "Herta", "140 g", "", "en:france", "i", "", "10", "", ""],
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "o.db")
+            offdb.build_from_lines(tsv(*rows), db)
+            self.assertEqual(offdb.search(db, "jambon herta", limit=1)[0]["name"], "Jambon blanc")
+            offdb._close_shared()
+
     def test_category_mapping(self):
         self.assertEqual(offdb.search(self.db, "cordon")[0]["category"], "volaille")
         self.assertEqual(offdb.search(self.db, "glace")[0]["category"], "glaces")
