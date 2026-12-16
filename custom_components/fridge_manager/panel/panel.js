@@ -3,6 +3,7 @@ const CAT_LABELS = {
   viande: "Viande", volaille: "Volaille", poisson: "Poisson", legumes: "Légumes", fruits: "Fruits",
   plats_cuisines: "Plats cuisinés", pain: "Pain", produits_laitiers: "Produits laitiers", glaces: "Glaces", autre: "Autre",
 };
+const CAT_ICONS = { viande: "🥩", volaille: "🍗", poisson: "🐟", legumes: "🥦", fruits: "🍎", plats_cuisines: "🍲", pain: "🍞", produits_laitiers: "🧀", glaces: "🍦", autre: "📦" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
 const frDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
@@ -59,7 +60,7 @@ button.dr{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;pa
 .dr .arr{transition:transform .15s}.dr.shut .arr{transform:rotate(-90deg)}
 .it{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--divider-color)}
 .it[data-a]{cursor:pointer}
-.th{width:48px;height:48px;border-radius:8px;flex:none;object-fit:cover;background:var(--secondary-background-color);color:var(--secondary-text-color);font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.th{width:48px;height:48px;border-radius:8px;flex:none;object-fit:cover;background:var(--secondary-background-color);color:var(--secondary-text-color);font-size:24px;display:flex;align-items:center;justify-content:center}
 button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}.lnk>.chip{display:inline-block}
 .chip{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
 .qty{display:flex;align-items:stretch;flex:none;border-radius:10px;overflow:hidden;background:var(--secondary-background-color)}
@@ -201,7 +202,7 @@ class FridgeManagerPanel extends HTMLElement {
     const d = days(i.expires_on, s.today);
     const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
-    const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${esc(i.name.charAt(0).toUpperCase())}</span>`;
+    const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${CAT_ICONS[i.category] || CAT_ICONS.autre}</span>`;
     const meta = [i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · ");
     return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
       <div class="qty"><div class="q"><b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
@@ -350,7 +351,7 @@ class FridgeManagerPanel extends HTMLElement {
   _favorites(s) {
     if (!s.favorites.length) return '<div class="empty">Aucun favori.<br><span class="s">Ajoutez-en depuis le détail d\'un produit ou à l\'ajout.</span></div>';
     const rows = s.favorites.map((f) => {
-      const th = f.image ? `<img class="th" src="${esc(f.image)}" alt="">` : `<span class="th">${esc(f.name.charAt(0).toUpperCase())}</span>`;
+      const th = f.image ? `<img class="th" src="${esc(f.image)}" alt="">` : `<span class="th">${CAT_ICONS[f.category] || CAT_ICONS.autre}</span>`;
       return `<div class="it">${th}<div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${esc([f.brand, CAT_LABELS[f.category]].filter(Boolean).join(" · "))}</div></div><button class="ib danger" data-a="favdel" data-id="${f.id}" aria-label="Supprimer ${esc(f.name)}">✕</button></div>`;
     }).join("");
     return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>`;
