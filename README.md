@@ -22,7 +22,7 @@ Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; 
 
 ## Base Open Food Facts (locale)
 
-- Recherche texte dans une base SQLite FTS5 construite depuis l'export CSV d'Open Food Facts (produits vendus en France, avec nom et code) : `<dossier média>/fridge_manager/fridge_manager_off.db` (`/media` sur HA OS), ~325 Mo, ~1,18 M de produits. Sans accents ni casse, préfixes acceptés, requêtes d'un seul caractère ignorées.
+- Recherche texte dans une base SQLite FTS5 construite depuis l'export CSV d'Open Food Facts (produits vendus en France, avec nom et code) : `<dossier média>/fridge_manager/fridge_manager_off.db` (`/media` sur HA OS), ~325 Mo, ~1,18 M de produits. Sans accents ni casse, préfixes acceptés, requêtes d'un seul caractère ignorées. Autocomplétion dans le panneau : suggestions 250 ms après la dernière frappe (≥ 2 caractères).
 - Premier téléchargement manuel : panneau > ⚙ Gérer > Télécharger, ou service `fridge_manager.refresh_off_db`. Le CSV (~1,6 Go) est lu en flux, jamais écrit sur disque. Ensuite, contrôle chaque nuit à 03:30 : mise à jour si la base a plus de 7 jours. En cas d'échec, l'ancienne base reste utilisable.
 - Mesuré sur un HA de dev Docker (Mac) : ~7 min avec journal et fsync SQLite désactivés pendant la construction. Avec journal activé sur le volume monté, la construction n'avait pas fini après ~14 min (interrompue). Non mesuré sur HA Green.
 - La base est dans le dossier média, pas dans `/config` : l'inventaire (`.storage`) est sauvegardé avec les réglages HA, la base OFF ne l'est que si « Média » est inclus dans la sauvegarde (la décocher ; elle se re-télécharge depuis le panneau).

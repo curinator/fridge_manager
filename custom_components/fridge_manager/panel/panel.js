@@ -100,10 +100,9 @@ class FridgeManagerPanel extends HTMLElement {
     const catOpts = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}" ${k === (d.category || "autre") ? "selected" : ""}>${v} (${s.durations[k]} j)</option>`).join("");
     const today = new Date().toLocaleDateString("sv-SE");
     const off = s.off;
-    const hits = (this.results || []).map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
     const editing = !!d.edit_id;
     const search = editing ? "" : off.state === "ready"
-      ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div>${this.results ? (hits ? `<div class="chips">${hits}</div>` : '<div class="s">Aucun résultat.</div>') : ""}`
+      ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div><div id="res">${this._hits()}</div>`
       : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
     return `${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}">
@@ -129,6 +128,12 @@ class FridgeManagerPanel extends HTMLElement {
       <h2>Durées de conservation (jours)</h2><div class="card">${dur}</div><p class="s">Une durée modifiée ne s'applique qu'aux futurs produits. Seuil d'alerte : ${s.threshold_days} j (Paramètres de l'intégration).</p>`;
   }
 
+  _hits() {
+    if (!this.results) return "";
+    const h = this.results.map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
+    return h ? `<div class="chips">${h}</div>` : '<div class="s">Aucun résultat.</div>';
+  }
+
   _bind() {
     const $ = (sel) => this.shadowRoot.querySelector(sel);
     const val = (sel) => $(sel)?.value ?? "";
@@ -136,7 +141,14 @@ class FridgeManagerPanel extends HTMLElement {
     const fzSel = $("#freezer");
     if (fzSel) fzSel.onchange = () => { this.draft = this._readDraft(); this.draft.freezer_id = fzSel.value; this.draft.location_id = ""; this._rendered = null; this._render(true); };
     const q = $("#q");
-    if (q) q.onkeydown = (e) => { if (e.key === "Enter") this._search(); };
+    if (q) {
+      q.onkeydown = (e) => { if (e.key === "Enter") { clearTimeout(this._deb); this._search(); } };
+      // autocomplétion : recherche différée, mise à jour du seul bloc résultats (le focus de #q est conservé)
+      q.oninput = () => {
+        clearTimeout(this._deb);
+        this._deb = setTimeout(() => this._suggest(q.value), 250);
+      };
+    }
     this.shadowRoot.querySelectorAll("[data-a]").forEach((el) => {
       el.onclick = async () => {
         const a = el.dataset.a, id = el.dataset.id;
@@ -161,6 +173,18 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "setdur") await this._call("set_category_duration", { category: id, days: Number(val(`[data-dur="${id}"]`)) });
       };
     });
+  }
+  async _suggest(query) {
+    if (query.trim().length < 2) { this.results = null; }
+    else {
+      const box0 = this.shadowRoot.querySelector("#res");
+      if (box0) box0.innerHTML = '<div class="s">Recherche…</div>';
+      try { var r = await this._hass.callWS({ type: "fridge_manager/search", query }); } catch (e) { r = []; }
+      if (this.shadowRoot.querySelector("#q")?.value !== query) return; // réponse périmée
+      this.results = r;
+    }
+    const box = this.shadowRoot.querySelector("#res");
+    if (box) { box.innerHTML = this._hits(); this._bind(); }
   }
   async _search() {
     this.draft = this._readDraft();

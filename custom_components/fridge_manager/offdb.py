@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+import unicodedata
 import urllib.request
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
@@ -116,14 +117,24 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
         rows = con.execute(
             "select p.code, p.name, p.brand, p.qty, p.cat, p.img from s join p on p.rowid = s.rowid "
             "where s match ? order by rank limit ?",
-            (match, max(1, min(limit, 50))),
+            (match, max(1, min(limit, 50)) * 10),  # sur-échantillonnage : les doublons sont retirés ci-dessous
         ).fetchall()
     finally:
         con.close()
-    return [
-        {"code": c, "name": n, "brand": b.split(",")[0].strip(), "quantity": q, "category": category_from_tags(t), "image": i}
-        for c, n, b, q, t, i in rows
-    ]
+    seen: set[tuple[str, str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for c, n, b, q, t, i in rows:
+        brand = b.split(",")[0].strip()
+        key = (n.strip().lower(), brand.lower(), q.strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"code": c, "name": n, "brand": brand, "quantity": q, "category": category_from_tags(t), "image": i})
+        if len(out) >= max(1, min(limit, 50)):
+            break
+    # Tri alphabétique (sans accents ni casse) appliqué après la sélection par pertinence (rank)
+    out.sort(key=lambda r: unicodedata.normalize("NFD", r["name"]).encode("ascii", "ignore").decode().casefold())
+    return out
 
 
 def status(db_path: str) -> dict[str, Any]:
