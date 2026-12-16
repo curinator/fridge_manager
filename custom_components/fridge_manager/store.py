@@ -55,16 +55,30 @@ class Manager:
         """Reconstruit la base OFF (long : téléchargement en flux de ~1,6 Go). Sans effet si déjà en cours."""
         if self.off["state"] == "building":
             return
-        self.off = {**self.off, "state": "building", "error": None}
+        self.off = {**self.off, "state": "building", "error": None, "progress": {"phase": "download", "fraction": 0, "kept": 0}}
         self._notify()
+        last = 0.0
+
+        def progress(phase: str, fraction: float | None, kept: int) -> None:  # appelé depuis le thread de construction
+            nonlocal last
+            if phase == "download" and time.monotonic() - last < 1:
+                return
+            last = time.monotonic()
+            self.hass.loop.call_soon_threadsafe(self._set_progress, {"phase": phase, "fraction": fraction, "kept": kept})
+
         try:
-            await self.hass.async_add_executor_job(offdb.build_db, self.off_path)
+            await self.hass.async_add_executor_job(offdb.build_db, self.off_path, offdb.CSV_URL, progress)
             self.off = {**await self.hass.async_add_executor_job(offdb.status, self.off_path), "error": None}
         except Exception as err:  # noqa: BLE001 : l'ancienne base (si elle existe) reste utilisable
             _LOGGER.error("Échec de la mise à jour de la base Open Food Facts: %s", err)
             prev = await self.hass.async_add_executor_job(offdb.status, self.off_path)
             self.off = {**prev, "error": str(err)}
         self._notify()
+
+    def _set_progress(self, progress: dict[str, Any]) -> None:
+        if self.off["state"] == "building":  # un message tardif ne doit pas rouvrir un état terminé
+            self.off = {**self.off, "progress": progress}
+            self._notify()
 
     async def async_search_off(self, query: str) -> list[dict[str, Any]]:
         return await self.hass.async_add_executor_job(offdb.search, self.off_path, query)

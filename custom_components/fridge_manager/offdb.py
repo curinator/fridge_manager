@@ -13,14 +13,14 @@ import shutil
 import sqlite3
 import unicodedata
 import urllib.request
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from typing import Any
 
 CSV_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz"
 USER_AGENT = "FridgeManager/0.1.0"  # OFF demande « app/version (contact/URL) » : à compléter avec l'URL du dépôt
 MIN_FREE_BYTES = 1_000_000_000
-_COLUMNS = ("code", "product_name", "brands", "quantity", "categories_tags", "countries_tags", "image_small_url")
+_COLUMNS = ("code", "product_name", "brands", "quantity", "categories_tags", "countries_tags", "image_small_url", "generic_name", "unique_scans_n", "stores")
 
 # Premier motif trouvé gagne : du plus spécifique au plus général (sous-chaînes des tags OFF).
 _CATEGORY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -45,15 +45,36 @@ def category_from_tags(tags: str) -> str:
     return "autre"
 
 
+def _to_int(value: str) -> int:
+    try:
+        return int(float(value))
+    except ValueError:
+        return 0
+
+
+def _subcategory(tags: str) -> str:
+    """Catégorie OFF la plus précise (dernier tag, sans préfixe de langue) pour distinguer des produits de même nom."""
+    last = next((t for t in reversed((tags or "").split(",")) if t.strip()), "")
+    label = last.split(":", 1)[-1].replace("-", " ").strip()
+    return label[:1].upper() + label[1:]
+
+
 def _init_db(con: sqlite3.Connection) -> None:
-    con.execute("create table p(code text primary key, name text, brand text, qty text, cat text, img text)")
+    con.execute("create table p(code text primary key, name text, brand text, qty text, cat text, img text, generic text, scans integer, stores text)")
+    # rk : score de tri (popularité, fiche complète) dans une table étroite de même rowid que p, pour trier sans lire les grosses lignes de p
+    con.execute("create table rk(score integer)")
     con.execute(
-        "create virtual table s using fts5(name, brand, content='p', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2')"
+        "create virtual table s using fts5(name, brand, generic, content='p', content_rowid='rowid', prefix='2 3', tokenize='unicode61 remove_diacritics 2')"
     )
 
 
-def build_from_lines(lines: Iterable[str], db_path: str) -> int:
-    """Construit la base depuis un CSV tabulé (en-tête inclus) ; remplace db_path atomiquement. Retourne le nombre de produits."""
+# Fiche incomplète (marque, photo ou quantité manquante) : importée seulement si au moins POPULAR_MIN scans (≈ 1 500 fiches sur 1,2 M)
+POPULAR_MIN_SCANS = 20
+
+
+def build_from_lines(lines: Iterable[str], db_path: str, progress: Callable[[str, int], None] | None = None) -> int:
+    """Construit la base depuis un CSV tabulé (en-tête inclus) ; remplace db_path atomiquement. Retourne le nombre de produits.
+    progress(phase, retenus) est appelé pendant la lecture ("download") puis avant l'indexation ("index")."""
     csv.field_size_limit(10**9)
     tmp = db_path + ".tmp"
     if os.path.exists(tmp):
@@ -68,20 +89,28 @@ def build_from_lines(lines: Iterable[str], db_path: str) -> int:
         reader = csv.reader(lines, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader)
         ix = [header.index(c) for c in _COLUMNS]
-        i_code, i_name, i_brand, i_qty, i_cat, i_country, i_img = ix
+        i_code, i_name, i_brand, i_qty, i_cat, i_country, i_img, i_generic, i_scans, i_stores = ix
         batch: list[tuple[str, ...]] = []
         for row in reader:
             try:
                 if "en:france" not in row[i_country] or not row[i_name] or not row[i_code]:
                     continue
-                batch.append((row[i_code], row[i_name], row[i_brand], row[i_qty], row[i_cat], row[i_img]))
+                scans = _to_int(row[i_scans])
+                if scans < POPULAR_MIN_SCANS and not (row[i_brand] and row[i_qty] and row[i_img]):
+                    continue
+                batch.append((row[i_code], row[i_name], row[i_brand], row[i_qty], row[i_cat], row[i_img], row[i_generic], scans, row[i_stores].split(",")[0].strip()))
             except IndexError:  # ligne tronquée
                 continue
             if len(batch) >= 5000:
-                con.executemany("insert or ignore into p values(?,?,?,?,?,?)", batch)
+                con.executemany("insert or ignore into p values(?,?,?,?,?,?,?,?,?)", batch)
                 batch.clear()
-        con.executemany("insert or ignore into p values(?,?,?,?,?,?)", batch)
-        con.execute("insert into s(rowid, name, brand) select rowid, name, brand from p")
+                if progress:
+                    progress("download", con.execute("select max(rowid) from p").fetchone()[0] or 0)
+        con.executemany("insert or ignore into p values(?,?,?,?,?,?,?,?,?)", batch)
+        if progress:
+            progress("index", con.execute("select max(rowid) from p").fetchone()[0] or 0)
+        con.execute("insert into s(rowid, name, brand, generic) select rowid, name, brand, generic from p")
+        con.execute("insert into rk(rowid, score) select rowid, min(coalesce(scans, 0), 1000000) * 8 + (brand != '') * 2 + (img != '') + (qty != '') from p")
         count = con.execute("select count(*) from p").fetchone()[0]
         con.commit()
     except BaseException:
@@ -93,18 +122,40 @@ def build_from_lines(lines: Iterable[str], db_path: str) -> int:
     return count
 
 
-def _download_lines(url: str) -> Iterator[str]:
+class _Counting:
+    """Enveloppe de flux qui compte les octets compressés lus (pour la progression du téléchargement)."""
+
+    def __init__(self, raw: Any) -> None:
+        self.raw, self.read_bytes = raw, 0
+
+    def read(self, n: int = -1) -> bytes:
+        data = self.raw.read(n)
+        self.read_bytes += len(data)
+        return data
+
+
+def _download_lines(url: str, counter: list[Any]) -> Iterator[str]:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as resp, gzip.GzipFile(fileobj=resp) as gz:
-        yield from io.TextIOWrapper(gz, encoding="utf-8", errors="replace", newline="\n")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        src = _Counting(resp)
+        counter[:] = [src, int(resp.headers.get("Content-Length") or 0)]
+        with gzip.GzipFile(fileobj=src) as gz:
+            yield from io.TextIOWrapper(gz, encoding="utf-8", errors="replace", newline="\n")
 
 
-def build_db(db_path: str, url: str = CSV_URL) -> int:
+def build_db(db_path: str, url: str = CSV_URL, progress: Callable[[str, float | None, int], None] | None = None) -> int:
     """Télécharge en flux (rien d'autre que la base n'est écrit sur disque) et construit la base. Bloquant : exécuter dans un thread."""
     os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
     if shutil.disk_usage(os.path.dirname(db_path) or ".").free < MIN_FREE_BYTES:
         raise OSError("espace disque insuffisant (>= 1 Go libre requis)")
-    return build_from_lines(_download_lines(url), db_path)
+    counter: list[Any] = []
+
+    def cb(phase: str, kept: int) -> None:  # fraction = octets lus / taille du fichier (None si le serveur ne l'indique pas)
+        if progress:
+            frac = counter[0].read_bytes / counter[1] if counter and counter[1] else None
+            progress(phase, None if phase == "index" else frac, kept)
+
+    return build_from_lines(_download_lines(url, counter), db_path, cb)
 
 
 def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -112,29 +163,45 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
     if not tokens or not os.path.exists(db_path):
         return []
     match = " ".join(f'"{t}"*' for t in tokens)  # tokens alphanumériques uniquement : pas d'injection FTS
+    cap = max(1, min(limit, 50))
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = con.execute(
-            "select p.code, p.name, p.brand, p.qty, p.cat, p.img from s join p on p.rowid = s.rowid "
-            "where s match ? order by rank limit ?",
-            (match, max(1, min(limit, 50)) * 10),  # sur-échantillonnage : les doublons sont retirés ci-dessous
-        ).fetchall()
+        new = "rk" in {r[0] for r in con.execute("select name from sqlite_master where type = 'table'")}  # sinon base d'ancien format
+        if new:
+            # tri sur la table étroite rk (popularité, fiche complète), puis lecture de p pour les seuls candidats.
+            # shortcut: pas de tri bm25 (`rank`) : il coûte 4 s sur disque lent (volume Docker macOS) contre ~1 s ici ; à rétablir si la pertinence pèse plus que la popularité.
+            rows = con.execute(
+                "select p.code, p.name, p.brand, p.qty, p.cat, p.img, p.generic, p.scans, p.stores from "
+                "(select s.rowid as rid, rk.score as sc from s join rk on rk.rowid = s.rowid where s match ? "
+                "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
+                (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "select p.code, p.name, p.brand, p.qty, p.cat, p.img, '', 0, '' from s join p on p.rowid = s.rowid "
+                "where s match ? order by rank limit ?",
+                (match, cap * 20),
+            ).fetchall()
     finally:
         con.close()
-    seen: set[tuple[str, str, str]] = set()
-    out: list[dict[str, Any]] = []
-    for c, n, b, q, t, i in rows:
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for c, n, b, q, t, i, g, _scans, st in rows:
         brand = b.split(",")[0].strip()
-        key = (n.strip().lower(), brand.lower(), q.strip().lower())
-        if key in seen:
+        key = (n.strip().lower(), brand.lower())  # même nom et même marque, quantités différentes : une seule ligne
+        if key in out:
+            qs = out[key]["quantities"]
+            if q.strip() and q.strip() not in qs and len(qs) < 3:
+                qs.append(q.strip())
             continue
-        seen.add(key)
-        out.append({"code": c, "name": n, "brand": brand, "quantity": q, "category": category_from_tags(t), "image": i})
-        if len(out) >= max(1, min(limit, 50)):
-            break
-    # Tri alphabétique (sans accents ni casse) appliqué après la sélection par pertinence (rank)
-    out.sort(key=lambda r: unicodedata.normalize("NFD", r["name"]).encode("ascii", "ignore").decode().casefold())
-    return out
+        if len(out) >= cap:
+            continue
+        out[key] = {
+            "code": c, "name": n, "brand": brand, "quantity": q, "quantities": [q.strip()] if q.strip() else [],
+            "category": category_from_tags(t), "image": i,
+            "generic": g if g.strip().lower() != n.strip().lower() else "", "store": st, "subcategory": _subcategory(t),
+        }
+    # Tri alphabétique (sans accents ni casse) appliqué après la sélection par popularité / complétude / pertinence
+    return sorted(out.values(), key=lambda r: unicodedata.normalize("NFD", r["name"]).encode("ascii", "ignore").decode().casefold())
 
 
 def status(db_path: str) -> dict[str, Any]:
@@ -144,7 +211,8 @@ def status(db_path: str) -> dict[str, Any]:
     try:
         # max(rowid) = nombre de produits (table sans suppression) ; count(*) prenait ~18 s à froid sur 1,2 M de lignes
         count = con.execute("select coalesce(max(rowid), 0) from p").fetchone()[0]
+        outdated = "rk" not in {r[0] for r in con.execute("select name from sqlite_master where type = 'table'")}
     finally:
         con.close()
     updated = datetime.fromtimestamp(os.path.getmtime(db_path), timezone.utc).isoformat()
-    return {"state": "ready", "count": count, "updated": updated}
+    return {"state": "ready", "count": count, "updated": updated, "outdated": outdated}

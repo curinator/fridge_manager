@@ -9,7 +9,7 @@ _s = importlib.util.spec_from_file_location("offdb", _p)
 offdb = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(offdb)
 
-HEADER = ["code", "product_name", "brands", "quantity", "categories_tags", "countries_tags", "image_small_url", "extra"]
+HEADER = ["code", "product_name", "brands", "quantity", "categories_tags", "countries_tags", "image_small_url", "generic_name", "unique_scans_n", "stores", "extra"]
 
 
 def tsv(*rows):
@@ -17,12 +17,12 @@ def tsv(*rows):
 
 
 ROWS = [
-    ["1", "Épinards hachés", "Picard,Autre", "600 g", "en:frozen-foods,en:vegetables", "en:france,en:belgium", "http://i/1.jpg", ""],
-    ["2", "Cordon bleu de dinde", "Marque", "2x100g", "en:meals,en:turkey", "en:france", "", ""],
-    ["3", "Spinach", "UK", "", "en:vegetables", "en:united-kingdom", "", ""],  # hors France
-    ["4", "", "NoName", "", "", "en:france", "", ""],  # sans nom
-    ["1", "Doublon", "X", "", "", "en:france", "", ""],  # code en double ignoré
-    ["5", "Glace vanille", "Ben", "500 ml", "en:ice-creams", "en:france", "", ""],
+    ["1", "Épinards hachés", "Picard,Autre", "600 g", "en:frozen-foods,en:vegetables", "en:france,en:belgium", "http://i/1.jpg", "Épinards surgelés", "120", "Picard,Auchan", ""],
+    ["2", "Cordon bleu de dinde", "Marque", "2x100g", "en:meals,en:turkey", "en:france", "http://i/2.jpg", "", "", "", ""],
+    ["3", "Spinach", "UK", "", "en:vegetables", "en:united-kingdom", "", "", "", "", ""],  # hors France
+    ["4", "", "NoName", "", "", "en:france", "", "", "", "", ""],  # sans nom
+    ["1", "Doublon", "X", "", "", "en:france", "", "", "", "", ""],  # code en double ignoré
+    ["5", "Glace vanille", "Ben", "500 ml", "en:ice-creams", "en:france", "", "", "30", "", ""],  # incomplète mais populaire
     ["6", "Court"],  # ligne tronquée
 ]
 
@@ -82,3 +82,75 @@ class OffDbTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OffDbRankingTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.dir.name, "off.db")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def build(self, *rows):
+        return offdb.build_from_lines(tsv(*rows), self.db)
+
+    def row(self, code, name, brand="", qty="", scans="", img="", cat="en:meats,en:hams,en:cooked-hams", generic="", stores=""):
+        return [code, name, brand, qty, cat, "en:france", img, generic, scans, stores, ""]
+
+    def test_popular_before_complete(self):
+        self.build(
+            self.row("1", "Jambon blanc", "Herta", "4 tranches", img="http://i/1.jpg"),  # complète
+            self.row("2", "Jambon de Paris", "Fleury Michon", "", scans="900"),  # incomplète mais populaire
+            self.row("3", "Jambon sec", "Aoste", "", scans="25"),  # moins populaire
+        )
+        # la sélection (limit) suit popularité > complétude ; l'affichage est ensuite alphabétique
+        self.assertEqual([r["code"] for r in offdb.search(self.db, "jambon", limit=2)], ["2", "3"])  # la complète (scans 0) passe après les deux populaires
+        self.assertEqual([r["code"] for r in offdb.search(self.db, "jambon")], ["1", "2", "3"])
+
+    def test_import_filters_incomplete_unless_popular(self):
+        n = self.build(
+            self.row("1", "Complet", "M", "1 kg", img="http://i/1.jpg"),
+            self.row("2", "Sans photo", "M", "1 kg"),
+            self.row("3", "Sans marque", "", "1 kg", img="http://i/3.jpg"),
+            self.row("4", "Sans quantité", "M", "", img="http://i/4.jpg"),
+            self.row("5", "Populaire", "", "", scans=str(offdb.POPULAR_MIN_SCANS)),
+            self.row("6", "Presque populaire", "", "", scans=str(offdb.POPULAR_MIN_SCANS - 1)),
+        )
+        self.assertEqual(n, 2)
+
+    def test_progress_callback(self):
+        calls = []
+        offdb.build_from_lines(tsv(self.row("1", "Jambon", "H", "1 kg", img="http://i/1.jpg")), self.db, lambda ph, k: calls.append((ph, k)))
+        self.assertEqual(calls, [("index", 1)])
+
+    def test_same_name_and_brand_merged_with_quantities(self):
+        i = "http://i/x.jpg"
+        self.build(
+            self.row("1", "Jambon", "Herta", "120 g", img=i),
+            self.row("2", "jambon", "Herta", "240 g", img=i),
+            self.row("3", "Jambon", "Herta", "120 g", img=i),
+            self.row("4", "Jambon", "Autre", "1 kg", img=i),
+        )
+        r = {(x["brand"]): x for x in offdb.search(self.db, "jambon")}
+        self.assertEqual(len(r), 2)
+        self.assertEqual(sorted(r["Herta"]["quantities"]), ["120 g", "240 g"])
+
+    def test_extra_fields(self):
+        self.build(self.row("1", "Jambon", "Herta", "1 kg", img="http://i/1.jpg", generic="Jambon blanc supérieur", stores="Carrefour,Auchan", cat="fr:viandes,fr:jambons-blancs"))
+        r = offdb.search(self.db, "jambon")[0]
+        self.assertEqual((r["generic"], r["store"], r["subcategory"]), ("Jambon blanc supérieur", "Carrefour", "Jambons blancs"))
+        self.assertEqual(len(offdb.search(self.db, "superieur")), 1)  # generic_name indexé
+        self.assertFalse(offdb.status(self.db)["outdated"])
+
+    def test_old_schema_still_searchable(self):
+        import sqlite3
+        con = sqlite3.connect(self.db)
+        con.execute("create table p(code text primary key, name text, brand text, qty text, cat text, img text)")
+        con.execute("create virtual table s using fts5(name, brand, content='p', content_rowid='rowid')")
+        con.execute("insert into p values('1','Jambon','Herta','1 kg','en:hams','')")
+        con.execute("insert into s(rowid, name, brand) select rowid, name, brand from p")
+        con.commit()
+        con.close()
+        self.assertEqual(offdb.search(self.db, "jambon")[0]["brand"], "Herta")
+        self.assertTrue(offdb.status(self.db)["outdated"])

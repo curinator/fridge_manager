@@ -49,7 +49,8 @@ header button{background:rgba(255,255,255,.2)}
 .sheet label.rd{display:flex;align-items:flex-start;gap:12px;min-height:44px;margin:0;font-size:15px;color:var(--primary-text-color)}.sheet label.rd input{width:22px;height:22px;flex:none}
 .durr{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--divider-color)}.durr:first-child{border-top:0}.durr input{width:88px;text-align:right}
 .fab{position:fixed;right:16px;bottom:16px;width:56px;height:56px;padding:0;border-radius:50%;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.4);z-index:4}.toast+.fab{bottom:84px}
-[hidden]{display:none!important}.starm{color:#ffc107;margin-right:4px}.star{width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--secondary-text-color);font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center}.star.on{color:#ffc107}.fltr{margin-bottom:8px}
+[hidden]{display:none!important}.sg{display:flex;flex-direction:column;gap:6px;margin:6px 0}.sg button{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 12px;border-radius:12px;text-align:left}
+.sg img{width:40px;height:40px;object-fit:cover;border-radius:6px;flex:none}.sg .tx{display:flex;flex-direction:column;min-width:0}.t1{font-weight:600}.t2{font-size:13px;color:var(--secondary-text-color)}.t3{font-size:12px;color:var(--secondary-text-color)}.starm{color:#ffc107;margin-right:4px}.bar{height:6px;border-radius:3px;background:var(--divider-color,#444);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--primary-color);transition:width .5s}.star{width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--secondary-text-color);font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center}.star.on{color:#ffc107}.fltr{margin-bottom:8px}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
@@ -330,8 +331,8 @@ class FridgeManagerPanel extends HTMLElement {
 
   _manage(s) {
     const o = s.off;
-    const offTxt = { missing: "Base non installée.", building: "Construction en cours (plusieurs minutes, ~1,6 Go téléchargés)…", ready: `${o.count.toLocaleString("fr-FR")} produits, mise à jour le ${esc((o.updated || "").slice(0, 10))}.` }[o.state];
-    const offBlock = `<h2>Base Open Food Facts (France)</h2><div class="card"><div class="s">${offTxt}${o.error ? ` <span class="over">Erreur : ${esc(o.error)}</span>` : ""}</div><p><button data-a="refreshoff" ${o.state === "building" ? "disabled" : ""}>${o.state === "missing" ? "Télécharger" : "Mettre à jour"}</button></p><div class="s">Données © contributeurs Open Food Facts, licence ODbL. Mise à jour automatique toutes les 7 jours une fois installée.</div></div>`;
+    const offTxt = { missing: "Base non installée.", building: this._offProgress(o.progress), ready: `${o.count.toLocaleString("fr-FR")} produits, mise à jour le ${esc((o.updated || "").slice(0, 10))}.${o.outdated ? " Ancien format : mettez à jour pour classer par popularité et afficher plus de détails." : ""}` }[o.state];
+    const offBlock = `<h2>Base Open Food Facts (France)</h2><div class="card"><div class="s">${offTxt}${o.error ? ` <span class="over">Erreur : ${esc(o.error)}</span>` : ""}</div>${o.state === "building" ? this._offBar(o.progress) : ""}<p><button data-a="refreshoff" ${o.state === "building" ? "disabled" : ""}>${o.state === "missing" ? "Télécharger" : "Mettre à jour"}</button></p><div class="s">Données © contributeurs Open Food Facts, licence ODbL. Mise à jour automatique toutes les 7 jours une fois installée.</div></div>`;
     const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
     const cards = s.freezers.map((f, k) => {
       const nl = s.locations.filter((l) => l.freezer_id === f.id).length, ni = s.items.filter((i) => i.freezer_id === f.id).length;
@@ -414,8 +415,12 @@ class FridgeManagerPanel extends HTMLElement {
 
   _hits() {
     if (!this.results) return "";
-    const h = this.results.map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${r.fav ? '<span class="starm">★</span>' : ""}${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
-    return h ? `<div class="chips">${h}</div>` : '<div class="s">Aucun résultat.</div>';
+    const h = this.results.map((r, i) => {
+      const l2 = [r.brand, r.quantities?.length ? r.quantities.join(" · ") : r.quantity].filter(Boolean).join(" · ");
+      const l3 = r.fav ? "Favori" : [r.generic, r.subcategory, r.store].filter(Boolean).join(" · ");
+      return `<button class="sec" data-a="pick" data-i="${i}">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}<span class="tx"><span class="t1">${r.fav ? '<span class="starm">★</span>' : ""}${esc(r.name)}</span>${l2 ? `<span class="t2">${esc(l2)}</span>` : ""}${l3 ? `<span class="t3">${esc(l3)}</span>` : ""}</span></button>`;
+    }).join("");
+    return h ? `<div class="sg">${h}</div>` : '<div class="s">Aucun résultat.</div>';
   }
 
   _bind() {
@@ -574,6 +579,16 @@ class FridgeManagerPanel extends HTMLElement {
     this.nameSug = this._favMatches(value);
     const box = this.shadowRoot.querySelector("#nsug");
     if (box) { box.innerHTML = this._nameSug(); this._bind(); }
+  }
+  _offProgress(p) {
+    if (!p) return "Démarrage…";
+    const n = `${(p.kept || 0).toLocaleString("fr-FR")} produits retenus`;
+    if (p.phase === "index") return `Indexation de la recherche… ${n}. Encore quelques minutes.`;
+    return `Téléchargement${p.fraction != null ? ` ${Math.round(p.fraction * 100)} %` : ""} · ${n} (étape 1/2)`;
+  }
+  _offBar(p) {
+    const f = !p ? 0 : p.phase === "index" ? 1 : p.fraction;
+    return `<div class="bar"><i style="width:${f == null ? 100 : Math.round(f * 100)}%"></i></div>`;
   }
   _nameSug() {
     return (this.nameSug || []).map((f, i) => `<button class="sec" data-a="npick" data-i="${i}"><span class="starm">★</span>${f.image ? `<img src="${esc(f.image)}" alt="" loading="lazy">` : ""}${esc(f.name)}${f.brand ? " · " + esc(f.brand) : ""}</button>`).join("");
