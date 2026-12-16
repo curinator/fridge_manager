@@ -65,6 +65,7 @@ class OffDbTest(unittest.TestCase):
             db = os.path.join(d, "o.db")
             offdb.build_from_lines(tsv(*rows), db)
             self.assertEqual(offdb.search(db, "jambon herta", limit=1)[0]["name"], "Jambon blanc")
+            self.assertEqual([r["name"] for r in offdb.search(db, "jambon herta")], ["Jambon blanc", "Croque Campagne"])  # pertinence avant l'alphabet
             offdb._close_shared()
 
     def test_category_mapping(self):

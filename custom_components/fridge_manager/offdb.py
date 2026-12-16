@@ -210,6 +210,7 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
         words = re.findall(r"\w+", norm(f"{r[1]} {r[2]}"))
         return sum(any(w.startswith(t) for w in words) for t in toks)
     rows.sort(key=lambda r: -named(r))
+    rel: dict[tuple[str, str], int] = {}
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for c, n, b, q, t, i, g, _scans, st in rows:
         brand = b.split(",")[0].strip()
@@ -221,13 +222,14 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
             continue
         if len(out) >= cap:
             continue
+        rel[key] = named((c, n, b))
         out[key] = {
             "code": c, "name": n, "brand": brand, "quantity": q, "quantities": [q.strip()] if q.strip() else [],
             "category": category_from_tags(t), "image": i,
             "generic": g if g.strip().lower() != n.strip().lower() else "", "store": st, "subcategory": _subcategory(t),
         }
-    # Tri alphabétique (sans accents ni casse) appliqué après la sélection par popularité / complétude / pertinence
-    return sorted(out.values(), key=lambda r: unicodedata.normalize("NFD", r["name"]).encode("ascii", "ignore").decode().casefold())
+    # Pertinence (tokens trouvés dans le nom/la marque) d'abord, puis ordre alphabétique (sans accents ni casse)
+    return [r for _, r in sorted(out.items(), key=lambda kv: (-rel[kv[0]], norm(kv[1]["name"])))]
 
 
 def status(db_path: str) -> dict[str, Any]:
