@@ -13,7 +13,7 @@ DEFAULT_DURATIONS: dict[str, int] = {
     "legumes": 300,
     "fruits": 300,
     "plats_cuisines": 90,
-    "pain": 90,
+    "pain": 120,
     "produits_laitiers": 90,
     "glaces": 60,
     "autre": 90,
