@@ -26,7 +26,7 @@ header button{background:rgba(255,255,255,.2)}
 label{display:block;margin:10px 0 2px;font-size:13px;color:var(--secondary-text-color)}
 input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{padding:4px 10px;border-radius:16px}
+.photo{display:block;max-width:100%;max-height:40vh;margin:0 auto 12px;border-radius:8px;object-fit:contain}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{padding:4px 10px;border-radius:16px}.chips button:has(img){display:inline-flex;align-items:center;gap:8px;text-align:left}.chips button img{width:32px;height:32px;object-fit:cover;border-radius:4px;flex:none}
 .err{background:var(--error-color,#c00);color:#fff;padding:10px;border-radius:8px;margin:8px 0}
 .empty{text-align:center;color:var(--secondary-text-color);padding:32px 0}
 h2{font-size:16px;margin:16px 0 4px}
@@ -104,7 +104,8 @@ class FridgeManagerPanel extends HTMLElement {
     const search = editing ? "" : off.state === "ready"
       ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div><div id="res">${this._hits()}</div>`
       : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
-    return `${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
+    const photo = d.image ? `<img class="photo" src="${esc(d.image.replace(/\.100\.jpg$/, ".400.jpg"))}" onerror="this.onerror=null;this.src='${esc(d.image)}'" alt="">` : "";
+    return `${photo}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}">
       <label>Marque</label><input id="brand" value="${esc(d.brand)}">
       <div class="row"><div><label>Catégorie</label><select id="category">${catOpts}</select></div><div><label>Quantité</label><input id="qty" type="number" min="1" value="${d.qty || 1}"></div></div>
@@ -130,7 +131,7 @@ class FridgeManagerPanel extends HTMLElement {
 
   _hits() {
     if (!this.results) return "";
-    const h = this.results.map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
+    const h = this.results.map((r, i) => `<button class="sec" data-a="pick" data-i="${i}">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}${esc(r.name)}${r.brand ? " · " + esc(r.brand) : ""}${r.quantity ? " · " + esc(r.quantity) : ""}</button>`).join("");
     return h ? `<div class="chips">${h}</div>` : '<div class="s">Aucun résultat.</div>';
   }
 
@@ -157,8 +158,8 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._call("consume_item", { item_id: id });
         else if (a === "del") await this._call("remove_item", { item_id: id });
-        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
-        else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
+        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, image: i.image, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
+        else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), name: f.name, brand: f.brand, category: f.category, image: f.image }; this._rendered = null; this._render(true); }
         else if (a === "search") await this._search();
         else if (a === "pick") { const r = this.results[Number(el.dataset.i)]; this.draft = { ...this._readDraft(), name: r.name, brand: r.brand, category: r.category, image: r.image }; this._rendered = null; this._render(true); }
