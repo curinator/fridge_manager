@@ -14,7 +14,7 @@ const STYLE = `
 header{display:flex;align-items:center;gap:8px;padding:12px 16px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff);position:sticky;top:0;z-index:2}
 header h1{font-size:20px;margin:0;flex:1}
 main{max-width:720px;margin:0 auto;padding:12px 16px 80px}
-button{font:inherit;border:0;border-radius:8px;padding:8px 12px;background:var(--primary-color);color:var(--text-primary-color,#fff);cursor:pointer}
+button{position:relative;overflow:hidden;font:inherit;border:0;border-radius:8px;padding:8px 12px;background:var(--primary-color);color:var(--text-primary-color,#fff);cursor:pointer}
 button.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
 button.danger{background:var(--error-color,#c00)}
 button.ico{padding:6px 10px}
@@ -22,21 +22,23 @@ header button{background:rgba(255,255,255,.2)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
 .tabs button{white-space:nowrap}.tabs button.on{outline:2px solid var(--primary-color)}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px;margin:8px 0;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
+.ripple{position:absolute;border-radius:50%;background:currentColor;opacity:.25;transform:scale(0);animation:rp .5s ease-out forwards;pointer-events:none}@keyframes rp{to{transform:scale(1);opacity:0}}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
 button.dr{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-radius:0;background:var(--secondary-background-color);color:var(--primary-text-color);text-align:left;font-weight:500;border-top:1px solid var(--divider-color)}
 .dr .cnt{font-size:12px;font-weight:400;padding:2px 10px;border-radius:10px;background:var(--divider-color)}
 .dr .arr{transition:transform .15s}.dr.shut .arr{transform:rotate(-90deg)}
-.it{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--divider-color)}
+.it{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--divider-color)}
+.it[data-a]{cursor:pointer}
 .th{width:48px;height:48px;border-radius:8px;flex:none;object-fit:cover;background:var(--secondary-background-color);color:var(--secondary-text-color);font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center}
-button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}
+button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}.lnk>.chip{display:inline-block}
 .chip{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
 .qty{display:flex;align-items:stretch;flex:none;border-radius:10px;overflow:hidden;background:var(--secondary-background-color)}
 .qty .q{width:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
 .qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
 .qty button{width:48px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
-.qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard button{min-height:56px;padding:0 24px;font-size:17px;font-weight:600}
+.qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard .qb{flex:none;display:flex;flex-direction:column;gap:8px}.qcard button{min-height:48px;padding:0 20px;font-size:16px;font-weight:600}
 .big{font-size:48px;font-weight:700;line-height:1}
 .kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--divider-color)}.kv:first-child{border-top:0}.kv .chip{margin:0 0 0 8px}
 .acts{display:flex;flex-direction:column;gap:10px}.acts button{min-height:48px;font-size:16px;font-weight:500}
@@ -61,6 +63,18 @@ class FridgeManagerPanel extends HTMLElement {
     this.state = null; this.view = "list"; this.freezer = "all"; this.err = ""; this.draft = {}; this.results = null;
     this.closed = new Set(); this.toast = null; this.detailId = null;
     this._unsub = null;
+    // ripple sur tous les boutons (délégation : les boutons sont recréés à chaque rendu)
+    this.shadowRoot.addEventListener("pointerdown", (e) => {
+      let b = e.target.closest?.("button");
+      if (!b || b.classList.contains("lnk")) b = e.target.closest?.(".it[data-a]") || b; // ligne produit : ripple sur toute la ligne
+      if (!b || b.disabled || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2;
+      const s = document.createElement("span");
+      s.className = "ripple";
+      s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+      s.onanimationend = () => s.remove();
+      b.appendChild(s);
+    });
   }
   set hass(h) {
     const first = !this._hass;
@@ -121,7 +135,7 @@ class FridgeManagerPanel extends HTMLElement {
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
     const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${esc(i.name.charAt(0).toUpperCase())}</span>`;
     const meta = [i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · ");
-    return `<div class="it">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
+    return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
       <div class="qty"><div class="q"><b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
   }
 
@@ -133,7 +147,7 @@ class FridgeManagerPanel extends HTMLElement {
     const name = (list, id) => list.find((x) => x.id === id)?.name ?? "—";
     const kv = (k, v) => `<div class="kv"><span class="s">${k}</span><span>${v}</span></div>`;
     return `${this._photo(i.image)}<h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div>
-      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}">Consommer −1</button></div>
+      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button class="sec" data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
       <div class="card" style="padding:0">${kv("Congélateur", esc(name(s.freezers, i.freezer_id)))}${kv("Tiroir", esc(name(s.locations, i.location_id)))}${kv("Congelé le", frDate(i.frozen_on))}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
       <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
   }
@@ -260,12 +274,15 @@ class FridgeManagerPanel extends HTMLElement {
       };
     }
     this.shadowRoot.querySelectorAll("[data-a]").forEach((el) => {
-      el.onclick = async () => {
+      el.onclick = async (ev) => {
+        const inner = ev.target.closest("button");
+        if (inner && inner !== el && el.contains(inner) && inner.dataset.a) return; // bouton interne : son propre handler agit
         const a = el.dataset.a, id = el.dataset.id;
         if (a === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
         else if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; } this._keepDraft = false; this._rendered = null; this._render(true); }
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._consume(id);
+        else if (a === "more") { const i = s.items.find((x) => x.id === id); if (i) await this._call("update_item", { item_id: id, qty: i.qty + 1 }); }
         else if (a === "detail") { this.detailId = id; this.view = "detail"; this.err = ""; this._rendered = null; this._render(true); }
         else if (a === "back") { const e = this.view === "add" && this.draft.edit_id; this.view = e ? "detail" : "list"; this.detailId = e ? this.draft.edit_id : null; this.draft = {}; this.results = null; this.err = ""; this._rendered = null; this._render(true); }
         else if (a === "tgl") { this.closed.has(id) ? this.closed.delete(id) : this.closed.add(id); this._render(true); }
