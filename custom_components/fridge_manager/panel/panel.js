@@ -181,16 +181,22 @@ class FridgeManagerPanel extends HTMLElement {
     const it = this.state.items.find((x) => x.id === id);
     const res = it && (await this._call("consume_item", { item_id: id }, true));
     if (!res) return;
-    this.toast = { event_id: res.event_id, text: `${it.name} : 1 consommé` };
+    // consommations rapprochées : un seul toast, annulées ensemble (dans l'ordre inverse)
+    const t = this.toast || { ids: [], names: new Set() };
+    t.ids.push(res.event_id); t.names.add(it.name);
+    const n = t.ids.length;
+    t.text = t.names.size === 1 ? `${it.name} : ${n} consommé${n > 1 ? "s" : ""}` : `${n} produits consommés`;
+    this.toast = t;
     clearTimeout(this._tt); this._tt = setTimeout(() => this._hideToast(), 5000);
     this._rendered = null; this._render(true);
   }
 
   async _undo() {
-    const id = this.toast?.event_id;
-    if (!id) return;
+    const ids = this.toast?.ids;
+    if (!ids) return;
     this._hideToast();
-    await this._call("undo_consume", { event_id: id });
+    // ordre inverse : annuler une consommation qui a vidé le produit avant les précédentes (sinon « produit supprimé »)
+    for (const id of [...ids].reverse()) if (!(await this._call("undo_consume", { event_id: id }))) break;
   }
 
   _add(s) {
