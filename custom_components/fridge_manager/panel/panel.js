@@ -37,7 +37,7 @@ button{position:relative;overflow:hidden;font:inherit;border:0;border-radius:8px
 button.sec{background:var(--secondary-background-color);color:var(--primary-text-color)}
 button.danger{background:var(--error-color,#c00)}
 button.ico{padding:6px 10px}
-header button{color:inherit;background:color-mix(in srgb,currentColor 18%,transparent)}
+header button{min-width:44px;min-height:44px;color:inherit;background:color-mix(in srgb,currentColor 18%,transparent)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:0 24px 8px 0;mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .tabs button{white-space:nowrap}.tabs button.on{outline:2px solid var(--primary-color);outline-offset:-2px}button:focus-visible{outline-offset:-2px}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px;margin:8px 0;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
@@ -76,9 +76,11 @@ button.outline{background:transparent;border:1px solid var(--error-color,#c00);c
 .toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;min-height:52px;border-radius:10px;background:var(--primary-text-color);color:var(--primary-background-color);box-shadow:0 4px 16px rgba(0,0,0,.4);z-index:5}
 .toast span{flex:1;font-size:14px}.toast button{min-height:44px;font-weight:700;text-transform:uppercase}
 .exp{color:var(--success-color,#2a2)}.soon{color:var(--warning-color,#e80)}.over{color:var(--error-color,#c00);font-weight:600}
-label{display:block;margin:10px 0 2px;font-size:13px;color:var(--secondary-text-color)}
+label{display:block;margin:12px 0 4px;font-size:13px;color:var(--secondary-text-color)}
 input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}
+input:not([type=checkbox],[type=radio]),select{min-height:48px;border-color:color-mix(in srgb,var(--secondary-text-color) 45%,transparent)}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}.row.frm{align-items:flex-end}
+.grp{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--secondary-text-color);margin:20px 0 0;padding-top:12px;border-top:1px solid var(--divider-color)}
 .photo{display:block;max-width:100%;max-height:40vh;margin:0 auto 12px;border-radius:8px;object-fit:contain}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{padding:4px 10px;border-radius:16px}.chips button:has(img){display:inline-flex;align-items:center;gap:8px;text-align:left}.chips button img{width:32px;height:32px;object-fit:cover;border-radius:4px;flex:none}
 .err{background:var(--error-color,#c00);color:#fff;padding:10px;border-radius:8px;margin:8px 0}
 .empty{text-align:center;color:var(--secondary-text-color);padding:32px 0}
@@ -322,14 +324,16 @@ class FridgeManagerPanel extends HTMLElement {
       : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Paramètres pour la télécharger).</div>`;
     const unitOpts = [...new Set(["unité", "paquet", "portion", "bac", d.unit])].filter(Boolean).map((u) => `<option ${u === (d.unit || "unité") ? "selected" : ""}>${esc(u)}</option>`).join("");
     return `${this._photo(d.image)}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
-      <label>Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
-      <label>Marque</label><input id="brand" value="${esc(d.brand)}">
-      <label>Catégorie</label><select id="category">${catOpts}</select>
-      <div class="row"><div><label>Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1">−</button><input id="qty" type="number" min="1" value="${d.qty || 1}"><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1">+</button></div></div><div style="flex:0 0 120px"><label>Unité</label><select id="unit">${unitOpts}</select></div></div>
-      <div class="row"><div><label>Congélateur</label><select id="freezer">${fzOpts}</select></div><div><label>Tiroir</label><select id="location">${locOpts}</select></div></div>
-      <div class="row"><div><label>Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label>Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
+      <label for="name">Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
+      <label for="brand">Marque</label><input id="brand" value="${esc(d.brand)}" placeholder="Optionnel">
+      <label for="category">Catégorie</label><select id="category">${catOpts}</select>
+      <div class="row frm"><div><label for="qty">Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1">−</button><input id="qty" type="number" min="1" value="${d.qty || 1}"><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1">+</button></div></div><div style="flex:0 0 120px"><label for="unit">Unité</label><select id="unit">${unitOpts}</select></div></div>
+      <h2 class="grp">Stockage</h2>
+      <div class="row frm"><div><label for="freezer">Congélateur</label><select id="freezer">${fzOpts}</select></div><div><label for="location">Tiroir</label><select id="location">${locOpts}</select></div></div>
+      <h2 class="grp">Dates</h2>
+      <div class="row frm"><div><label for="frozen">Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label for="expires">Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
       ${editing ? "" : '<label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>'}
-      <div class="acts"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" data-a="back">Annuler</button>' : ""}</div>`;
+      <div class="acts" style="margin-top:20px"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" style="background:transparent" data-a="back">Annuler</button>' : ""}</div>`;
   }
 
   _manage(s) {
