@@ -318,7 +318,7 @@ class FridgeManagerPanel extends HTMLElement {
     const editing = !!d.edit_id;
     const search = editing ? "" : off.state === "ready"
       ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" aria-label="Rechercher dans Open Food Facts" enterkeyhint="search" value="${esc(d.q)}"><button class="ib sec" id="qreset" data-a="qreset" aria-label="Effacer la recherche" ${d.q || this.results ? "" : "hidden"}>✕</button><button data-a="search">Chercher</button></div><div id="res">${this._hits()}</div>`
-      : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
+      : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Paramètres pour la télécharger).</div>`;
     const unitOpts = [...new Set(["unité", "paquet", "portion", "bac", d.unit])].filter(Boolean).map((u) => `<option ${u === (d.unit || "unité") ? "selected" : ""}>${esc(u)}</option>`).join("");
     return `${this._photo(d.image)}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
