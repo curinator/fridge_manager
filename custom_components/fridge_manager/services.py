@@ -92,7 +92,15 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
         vol.Schema({vol.Required("freezer_id"): _ID, vol.Required("name"): cv.string}),
         lambda inv, d: inv.update_freezer(d["freezer_id"], d["name"]),
     ),
-    "remove_freezer": (vol.Schema({vol.Required("freezer_id"): _ID}), lambda inv, d: inv.remove_freezer(d["freezer_id"])),
+    "remove_freezer": (
+        vol.Schema({vol.Required("freezer_id"): _ID, vol.Optional("move_to_freezer_id"): _ID, vol.Optional("move_to_location_id"): _ID}),
+        lambda inv, d: inv.remove_freezer(**d),
+    ),
+    "reorder_freezers": (vol.Schema({vol.Required("ids"): [_ID]}), lambda inv, d: inv.reorder_freezers(d["ids"])),
+    "reorder_locations": (
+        vol.Schema({vol.Required("freezer_id"): _ID, vol.Required("ids"): [_ID]}),
+        lambda inv, d: inv.reorder_locations(d["freezer_id"], d["ids"]),
+    ),
     "add_location": (
         vol.Schema({vol.Required("freezer_id"): _ID, vol.Required("name"): cv.string}),
         lambda inv, d: {"id": inv.add_location(d["freezer_id"], d["name"])},
@@ -101,7 +109,10 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
         vol.Schema({vol.Required("location_id"): _ID, vol.Required("name"): cv.string}),
         lambda inv, d: inv.update_location(d["location_id"], d["name"]),
     ),
-    "remove_location": (vol.Schema({vol.Required("location_id"): _ID}), lambda inv, d: inv.remove_location(d["location_id"])),
+    "remove_location": (
+        vol.Schema({vol.Required("location_id"): _ID, vol.Optional("move_to_freezer_id"): _ID, vol.Optional("move_to_location_id"): _ID}),
+        lambda inv, d: inv.remove_location(**d),
+    ),
     "set_category_duration": (
         vol.Schema({vol.Required("category"): _CATEGORY, vol.Required("days"): vol.Coerce(int)}),
         lambda inv, d: inv.set_category_duration(d["category"], d["days"]),

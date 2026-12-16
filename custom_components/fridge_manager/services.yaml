@@ -47,6 +47,15 @@ update_freezer:
 remove_freezer:
   fields:
     freezer_id: {required: true, selector: {text: {}}}
+    move_to_freezer_id: {selector: {text: {}}}
+    move_to_location_id: {selector: {text: {}}}
+reorder_freezers:
+  fields:
+    ids: {required: true, selector: {object: {}}}
+reorder_locations:
+  fields:
+    freezer_id: {required: true, selector: {text: {}}}
+    ids: {required: true, selector: {object: {}}}
 add_location:
   fields:
     freezer_id: {required: true, selector: {text: {}}}
@@ -58,6 +67,8 @@ update_location:
 remove_location:
   fields:
     location_id: {required: true, selector: {text: {}}}
+    move_to_freezer_id: {selector: {text: {}}}
+    move_to_location_id: {selector: {text: {}}}
 set_category_duration:
   fields:
     category: {required: true, selector: {text: {}}}

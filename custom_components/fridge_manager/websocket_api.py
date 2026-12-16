@@ -22,6 +22,7 @@ def _payload(hass: HomeAssistant, manager: Manager) -> dict[str, Any]:
     return {
         **{k: v for k, v in inv.data.items() if k != "history"},  # le journal a sa propre commande
         "durations": {c: inv.duration(c) for c in DEFAULT_DURATIONS},  # durées effectives
+        "default_durations": DEFAULT_DURATIONS,
         "threshold_days": threshold,
         "off": manager.off,
         "today": dt_util.now().date().isoformat(),

@@ -108,12 +108,23 @@ class Inventory:
     def update_freezer(self, freezer_id: str, name: str) -> None:
         self.freezer(freezer_id)["name"] = _clean_name(name)
 
-    def remove_freezer(self, freezer_id: str) -> None:
+    def remove_freezer(
+        self, freezer_id: str, move_to_freezer_id: str | None = None, move_to_location_id: str | None = None
+    ) -> None:
+        """Supprime le congélateur et ses tiroirs. S'il contient des produits, `move_to_freezer_id` est obligatoire."""
         self.freezer(freezer_id)
         if len(self.data["freezers"]) == 1:
             raise InventoryError("impossible de supprimer le dernier congélateur")
-        if any(i["freezer_id"] == freezer_id for i in self.data["items"]):
-            raise InventoryError("le congélateur contient encore des produits")
+        moving = [i for i in self.data["items"] if i["freezer_id"] == freezer_id]
+        if moving:
+            if not move_to_freezer_id:
+                raise InventoryError("le congélateur contient encore des produits")
+            if move_to_freezer_id == freezer_id:
+                raise InventoryError("la destination doit être un autre congélateur")
+            self.freezer(move_to_freezer_id)
+            self._check_location(move_to_freezer_id, move_to_location_id)
+            for i in moving:
+                i["freezer_id"], i["location_id"] = move_to_freezer_id, move_to_location_id or None
         self.data["freezers"] = [f for f in self.data["freezers"] if f["id"] != freezer_id]
         self.data["locations"] = [l for l in self.data["locations"] if l["freezer_id"] != freezer_id]
 
@@ -127,11 +138,36 @@ class Inventory:
     def update_location(self, location_id: str, name: str) -> None:
         self.location(location_id)["name"] = _clean_name(name)
 
-    def remove_location(self, location_id: str) -> None:
-        self.location(location_id)
-        if any(i["location_id"] == location_id for i in self.data["items"]):
-            raise InventoryError("le tiroir contient encore des produits")
+    def remove_location(
+        self, location_id: str, move_to_freezer_id: str | None = None, move_to_location_id: str | None = None
+    ) -> None:
+        """Supprime le tiroir ; ses produits passent « sans tiroir », ou sont déplacés vers la destination donnée."""
+        loc = self.location(location_id)
+        target = move_to_freezer_id or (loc["freezer_id"] if move_to_location_id else None)
+        if target:
+            if move_to_location_id == location_id:
+                raise InventoryError("la destination doit être un autre tiroir")
+            self.freezer(target)
+            self._check_location(target, move_to_location_id)
+        for i in self.data["items"]:
+            if i["location_id"] == location_id:
+                i["freezer_id"], i["location_id"] = (target or i["freezer_id"]), (move_to_location_id or None)
         self.data["locations"] = [l for l in self.data["locations"] if l["id"] != location_id]
+
+    # --- ordre ---
+    def reorder_freezers(self, ids: list[str]) -> None:
+        by_id = {f["id"]: f for f in self.data["freezers"]}
+        if sorted(ids) != sorted(by_id):
+            raise InventoryError("ids: la liste doit contenir exactement tous les congélateurs")
+        self.data["freezers"] = [by_id[i] for i in ids]
+
+    def reorder_locations(self, freezer_id: str, ids: list[str]) -> None:
+        self.freezer(freezer_id)
+        by_id = {l["id"]: l for l in self.data["locations"] if l["freezer_id"] == freezer_id}
+        if sorted(ids) != sorted(by_id):
+            raise InventoryError("ids: la liste doit contenir exactement tous les tiroirs du congélateur")
+        order = iter(ids)  # les tiroirs des autres congélateurs gardent leur place
+        self.data["locations"] = [by_id[next(order)] if l["freezer_id"] == freezer_id else l for l in self.data["locations"]]
 
     # --- durées ---
     def duration(self, category: str) -> int:

@@ -4,7 +4,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## État (v0.1.0)
 
-- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste groupée par congélateur et tiroir, écran de détail, ajout, modification/déplacement, duplication, favoris, annulation d'une consommation, historique des ajouts/consommations/suppressions, gestion congélateurs/tiroirs/durées).
+- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste groupée par congélateur et tiroir, écran de détail, ajout, modification/déplacement, duplication, favoris, annulation d'une consommation, historique des ajouts/consommations/suppressions, paramètres : écran par congélateur, tiroirs, suppression avec déplacement, ordre, création avec tiroirs, durées de conservation).
 - À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
 
 ## Modèle
@@ -17,7 +17,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 ## Services
 
 Écriture uniquement par services (`fridge_manager.*`) ; `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` (réponse de service).
-`add_item`, `update_item`, `consume_item` (renvoie `{remaining, event_id}`), `undo_consume`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `set_category_duration`, `add/remove_favorite`.
+`add_item`, `update_item`, `consume_item` (renvoie `{remaining, event_id}`), `undo_consume`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `reorder_freezers`, `reorder_locations`, `set_category_duration`, `add/remove_favorite`.
 Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; le dernier congélateur est insuppressible.
 
 ## Base Open Food Facts (locale)
@@ -31,7 +31,7 @@ Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; 
 
 ## Panneau
 
-Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Liste groupée par congélateur puis tiroir (tiroirs repliables, tri par date d'expiration) ; toucher un produit ouvre son détail (consommer −1, ajouter +1 — journalisé en `adjusted` —, modifier, dupliquer, supprimer). « −1 » consomme une unité et affiche un toast « Annuler » (5 s) : l'annulation (`undo_consume`) remet l'unité, ou recrée le produit avec son id s'il avait été supprimé à 0 ; plusieurs consommations rapprochées partagent un seul toast. Bouton ⏱ : historique (200 derniers événements, du plus récent au plus ancien). Mode étroit : bouton ☰ pour rouvrir le menu HA. Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
+Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Liste groupée par congélateur puis tiroir (tiroirs repliables, tri par date d'expiration) ; toucher un produit ouvre son détail (consommer −1, ajouter +1 — journalisé en `adjusted` —, modifier, dupliquer, supprimer). « −1 » consomme une unité et affiche un toast « Annuler » (5 s) : l'annulation (`undo_consume`) remet l'unité, ou recrée le produit avec son id s'il avait été supprimé à 0 ; plusieurs consommations rapprochées partagent un seul toast. Paramètres (⚙) : base OFF, un écran par congélateur (nom et tiroirs enregistrés à la sortie du champ avec toast « Annuler », ordre par boutons ↑↓, création avec N tiroirs « Tiroir 1…N »), écran des durées (pastille « Modifiée » et retour au défaut). Supprimer un tiroir ou un congélateur non vide ouvre une feuille : produits « sans tiroir » (tiroir, par défaut) ou déplacés vers un autre tiroir/congélateur. Services : `remove_freezer` exige `move_to_freezer_id` s'il contient des produits (`move_to_location_id` optionnel) ; `remove_location` accepte les mêmes champs, sans eux ses produits passent « sans tiroir » ; `reorder_freezers(ids)` et `reorder_locations(freezer_id, ids)` exigent la liste complète. Bouton ⏱ : historique (200 derniers événements, du plus récent au plus ancien). Mode étroit : bouton ☰ pour rouvrir le menu HA. Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
 
 ## Historique
 

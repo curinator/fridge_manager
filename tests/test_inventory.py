@@ -149,11 +149,49 @@ class InventoryTest(unittest.TestCase):
         self.inv.remove_freezer(f2)
         self.assertEqual(self.inv.data["locations"], [])  # cascade
 
-    def test_remove_location_with_items_refused(self):
-        l = self.inv.add_location(self.f1, "t")
-        self.inv.add_item(name="x", frozen_on=D, location_id=l)
+    def test_remove_location_items_become_unplaced_or_move(self):
+        f2 = self.inv.add_freezer("Garage")
+        l1 = self.inv.add_location(self.f1, "a")
+        l2 = self.inv.add_location(f2, "b")
+        i = self.inv.add_item(name="x", frozen_on=D, location_id=l1)
+        self.inv.remove_location(l1)
+        self.assertIsNone(self.inv.item(i)["location_id"])
+        l3 = self.inv.add_location(self.f1, "c")
+        self.inv.move_item(i, self.f1, l3)
         with self.assertRaises(InventoryError):
-            self.inv.remove_location(l)
+            self.inv.remove_location(l3, move_to_location_id=l3)  # même tiroir : refusé
+        with self.assertRaises(InventoryError):
+            self.inv.remove_location(l3, self.f1, l2)  # tiroir d'un autre congélateur
+        self.inv.remove_location(l3, f2, l2)
+        it = self.inv.item(i)
+        self.assertEqual((it["freezer_id"], it["location_id"]), (f2, l2))
+
+    def test_remove_freezer_moves_items(self):
+        f2 = self.inv.add_freezer("Garage")
+        l2 = self.inv.add_location(f2, "t")
+        i = self.inv.add_item(name="x", frozen_on=D, freezer_id=f2, location_id=l2)
+        with self.assertRaises(InventoryError):
+            self.inv.remove_freezer(f2, f2)
+        with self.assertRaises(InventoryError):
+            self.inv.remove_freezer(f2, self.f1, l2)  # tiroir qui n'appartient pas à la destination
+        self.inv.remove_freezer(f2, self.f1)
+        it = self.inv.item(i)
+        self.assertEqual((it["freezer_id"], it["location_id"]), (self.f1, None))
+        self.assertEqual(self.inv.data["locations"], [])
+
+    def test_reorder(self):
+        f2 = self.inv.add_freezer("Garage")
+        a, b = self.inv.add_location(self.f1, "a"), self.inv.add_location(self.f1, "b")
+        c = self.inv.add_location(f2, "c")
+        self.inv.reorder_freezers([f2, self.f1])
+        self.assertEqual([f["id"] for f in self.inv.data["freezers"]], [f2, self.f1])
+        self.inv.reorder_locations(self.f1, [b, a])
+        self.assertEqual([l["id"] for l in self.inv.data["locations"]], [b, a, c])
+        for bad in ([a], [a, b, c], [a, a]):
+            with self.assertRaises(InventoryError):
+                self.inv.reorder_locations(self.f1, bad)
+        with self.assertRaises(InventoryError):
+            self.inv.reorder_freezers([f2])
 
     def test_validation(self):
         for kw in ({"name": " "}, {"qty": 0}, {"qty": True}, {"category": "zzz"}, {"freezer_id": "nope"}):
