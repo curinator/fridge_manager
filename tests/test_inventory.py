@@ -119,6 +119,13 @@ class InventoryTest(unittest.TestCase):
         self.inv.update_item(i, qty=4)
         self.assertEqual([e["qty"] for e in self.inv.history()[:2]], [-1, 3])
 
+    def test_add_favorite_dedupes_by_name_and_brand(self):
+        a = self.inv.add_favorite(name="Cordons bleus", brand="Picard")
+        self.assertEqual(self.inv.add_favorite(name=" cordons BLEUS ", brand="picard"), a)
+        b = self.inv.add_favorite(name="Cordons bleus", brand="Autre")
+        self.assertNotEqual(a, b)
+        self.assertEqual(len(self.inv.data["favorites"]), 2)
+
     def test_history_is_capped(self):
         old = inv_mod.HISTORY_MAX
         inv_mod.HISTORY_MAX = 3

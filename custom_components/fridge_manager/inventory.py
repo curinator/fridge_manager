@@ -332,6 +332,9 @@ class Inventory:
             "image": str(image).strip(),
             "category": self._check_category(category),
         }
+        for f in self.data["favorites"]:  # même nom et même marque (casse ignorée) : pas de doublon, on renvoie l'existant
+            if (f["name"].casefold(), f["brand"].casefold()) == (fav["name"].casefold(), fav["brand"].casefold()):
+                return f["id"]
         self.data["favorites"].append(fav)
         return fav["id"]
 

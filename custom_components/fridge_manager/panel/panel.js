@@ -30,6 +30,7 @@ header button{background:rgba(255,255,255,.2)}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:11;max-width:560px;margin:0 auto;background:var(--card-background-color);border-radius:20px 20px 0 0;padding:20px 16px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -4px 24px rgba(0,0,0,.4)}.sheet h2{margin:0;font-size:19px}.sheet p{margin:0}
 .sheet label.rd{display:flex;align-items:flex-start;gap:12px;min-height:44px;margin:0;font-size:15px;color:var(--primary-text-color)}.sheet label.rd input{width:22px;height:22px;flex:none}
 .durr{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--divider-color)}.durr:first-child{border-top:0}.durr input{width:88px;text-align:right}
+.fab{position:fixed;right:16px;bottom:16px;width:56px;height:56px;padding:0;border-radius:50%;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.4);z-index:4}.toast+.fab{bottom:84px}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
@@ -91,7 +92,22 @@ class FridgeManagerPanel extends HTMLElement {
   set narrow(v) { if (this._narrow !== v) { this._narrow = v; if (this.state) { this._rendered = null; this._render(true); } } }
   set route(_) {}
   set panel(_) {}
-  disconnectedCallback() { if (this._unsub) { this._unsub(); this._unsub = null; this._hass = null; } }
+  connectedCallback() { window.addEventListener("popstate", this._pop); }
+  _pop = (e) => {
+    const fm = e.state?.fm;
+    if (!fm || !this.state) return; // entrée d'une autre page HA : on laisse HA gérer
+    this.view = fm.view; this.detailId = fm.detailId ?? null; this.fzId = fm.fzId ?? null; this._depth = fm.i;
+    this.sheet = null; this.err = "";
+    if (this.view !== "add") { this.draft = {}; this.results = null; }
+    else if (!Object.keys(this.draft).length) this.view = "list"; // « suivant » vers un formulaire dont le brouillon n'existe plus
+    this._navView = this.view; this._rendered = null; this._render(true);
+  };
+  _back(fallback) { if (this._depth > 0) history.back(); else this._show(fallback); }
+  _show(view) {
+    if (view === "detail" && this.draft.edit_id) this.detailId = this.draft.edit_id;
+    this.view = view; this.draft = {}; this.results = null; this.err = ""; this._rendered = null; this._render(true);
+  }
+  disconnectedCallback() { window.removeEventListener("popstate", this._pop); if (this._unsub) { this._unsub(); this._unsub = null; this._hass = null; } }
 
   async _subscribe() {
     this._unsub = await this._hass.connection.subscribeMessage((s) => { this.state = s; this._render(); }, { type: "fridge_manager/subscribe" });
@@ -109,14 +125,23 @@ class FridgeManagerPanel extends HTMLElement {
     const s = this.state;
     if (!s) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><main class="empty">Chargement…</main>`; return; }
     if ((this.view === "add" || this.view === "newfz") && !force && this._rendered === this.view) return; // ne pas écraser la saisie en cours
-    if (this.view === "detail" && !s.items.some((x) => x.id === this.detailId)) this.view = "list"; // produit supprimé ou vidé
-    if (this.view === "freezer" && !s.freezers.some((f) => f.id === this.fzId)) this.view = "manage"; // congélateur supprimé
+    if (this.view === "detail" && !s.items.some((x) => x.id === this.detailId)) { this.view = "list"; this._guard = true; } // produit supprimé ou vidé
+    if (this.view === "freezer" && !s.freezers.some((f) => f.id === this.fzId)) { this.view = "manage"; this._guard = true; } // congélateur supprimé
+    // navigation : chaque changement d'écran crée une entrée d'historique, le retour système/navigateur revient à l'écran précédent
+    if (this._navView === undefined) { history.replaceState({ ...history.state, fm: { view: this.view, i: 0 } }, ""); this._navView = this.view; this._depth = 0; }
+    else if (this.view !== this._navView) {
+      const fm = { view: this.view, detailId: this.detailId, fzId: this.fzId };
+      if (this._guard) { fm.i = this._depth; history.replaceState({ ...history.state, fm }, ""); }
+      else { fm.i = ++this._depth; history.pushState({ ...history.state, fm }, ""); }
+      this._navView = this.view;
+    }
+    this._guard = false;
     this._rendered = this.view;
     const fzTitle = s.freezers.find((f) => f.id === this.fzId)?.name || "Congélateur";
-    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", history: "Historique", detail: "Détail du produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouveau congélateur", durations: "Durées de conservation" }[this.view];
+    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", history: "Historique", detail: "Détail du produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouveau congélateur", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
     const back = this.view !== "list" ? `<button data-a="back">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
-    const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage">⚙</button><button data-a="go" data-v="add">＋</button>` : "";
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this._sheet(s)}`;
+    const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage" aria-label="Paramètres">⚙</button>` : "";
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
     this._bind();
   }
 
@@ -158,7 +183,7 @@ class FridgeManagerPanel extends HTMLElement {
     return `${this._photo(i.image)}<h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div>
       <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button class="sec" data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
       <div class="card" style="padding:0">${kv("Congélateur", esc(name(s.freezers, i.freezer_id)))}${kv("Tiroir", esc(name(s.locations, i.location_id)))}${kv("Congelé le", frDate(i.frozen_on))}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
-      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
+      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="favtoggle" data-id="${i.id}">${this._favOf(s, i) ? "Retirer des favoris" : "Ajouter aux favoris"}</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
   }
 
   _history(s) {
@@ -185,6 +210,24 @@ class FridgeManagerPanel extends HTMLElement {
     try { this.history = await this._hass.callWS({ type: "fridge_manager/history", limit: 200 }); }
     catch (e) { this.err = e.message || String(e); this.history = []; }
     if (this.view === "history") { this._rendered = null; this._render(true); }
+  }
+
+  _favOf(s, i) {
+    const k = (x) => `${(x.name || "").trim().toLowerCase()}|${(x.brand || "").trim().toLowerCase()}`;
+    return s.favorites.find((f) => k(f) === k(i));
+  }
+
+  async _favToggle(i) {
+    const s = this.state, fav = this._favOf(s, i);
+    const data = { name: i.name, category: i.category };
+    if (i.brand) data.brand = i.brand;
+    if (i.image) data.image = i.image;
+    if (fav) {
+      if (await this._call("remove_favorite", { favorite_id: fav.id })) this._notify("Retiré des favoris", () => this._call("add_favorite", data));
+      return;
+    }
+    const res = await this._call("add_favorite", data, true);
+    if (res) this._notify("Ajouté aux favoris", () => this._call("remove_favorite", { favorite_id: res.id }));
   }
 
   _photo(url) {
@@ -264,7 +307,17 @@ class FridgeManagerPanel extends HTMLElement {
     }).join("");
     const nmod = Object.keys(s.durations).filter((c) => s.durations[c] !== s.default_durations[c]).length;
     return `${offBlock}<h2>Congélateurs</h2>${cards}<p><button data-a="addfzpage" style="width:100%;min-height:48px">Ajouter un congélateur</button></p>
-      <h2>Conservation</h2><div class="card fzc"><div class="go" data-a="go" data-v="durations"><div style="flex:1"><div class="n">Durées de conservation</div><div class="s">${plural(Object.keys(s.durations).length, "catégorie")} · ${nmod} modifiée${nmod > 1 ? "s" : ""}</div></div><span class="s">›</span></div></div>`;
+      <h2>Conservation</h2><div class="card fzc"><div class="go" data-a="go" data-v="durations"><div style="flex:1"><div class="n">Durées de conservation</div><div class="s">${plural(Object.keys(s.durations).length, "catégorie")} · ${nmod} modifiée${nmod > 1 ? "s" : ""}</div></div><span class="s">›</span></div></div>
+      <div class="card fzc"><div class="go" data-a="go" data-v="favorites"><div style="flex:1"><div class="n">Favoris</div><div class="s">${plural(s.favorites.length, "favori")}</div></div><span class="s">›</span></div></div>`;
+  }
+
+  _favorites(s) {
+    if (!s.favorites.length) return '<div class="empty">Aucun favori.<br><span class="s">Ajoutez-en depuis le détail d\'un produit ou à l\'ajout.</span></div>';
+    const rows = s.favorites.map((f) => {
+      const th = f.image ? `<img class="th" src="${esc(f.image)}" alt="">` : `<span class="th">${esc(f.name.charAt(0).toUpperCase())}</span>`;
+      return `<div class="it">${th}<div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${esc([f.brand, CAT_LABELS[f.category]].filter(Boolean).join(" · "))}</div></div><button class="ib danger" data-a="favdel" data-id="${f.id}" aria-label="Supprimer ${esc(f.name)}">✕</button></div>`;
+    }).join("");
+    return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>`;
   }
 
   _freezer(s) {
@@ -370,14 +423,23 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._consume(id);
         else if (a === "more") { const i = s.items.find((x) => x.id === id); if (i) await this._call("update_item", { item_id: id, qty: i.qty + 1 }); }
+        else if (a === "favdel") {
+          const f = s.favorites.find((x) => x.id === id);
+          if (f && (await this._call("remove_favorite", { favorite_id: id }))) {
+            const data = { name: f.name, category: f.category };
+            if (f.brand) data.brand = f.brand;
+            if (f.image) data.image = f.image;
+            this._notify("Favori supprimé", () => this._call("add_favorite", data));
+          }
+        }
+        else if (a === "favtoggle") { const i = s.items.find((x) => x.id === id); if (i) await this._favToggle(i); }
         else if (a === "detail") { this.detailId = id; this.view = "detail"; this.err = ""; this._rendered = null; this._render(true); }
-        else if (a === "back" && ["freezer", "newfz", "durations"].includes(this.view)) { this.view = "manage"; this.err = ""; this._rendered = null; this._render(true); }
-        else if (a === "back") { const e = this.view === "add" && this.draft.edit_id; this.view = e ? "detail" : "list"; this.detailId = e ? this.draft.edit_id : null; this.draft = {}; this.results = null; this.err = ""; this._rendered = null; this._render(true); }
+        else if (a === "back") this._back(["freezer", "newfz", "durations", "favorites"].includes(this.view) ? "manage" : this.view === "add" && this.draft.edit_id ? "detail" : "list");
         else if (a === "tgl") { this.closed.has(id) ? this.closed.delete(id) : this.closed.add(id); this._render(true); }
         else if (a === "hist") { this.view = "history"; this.history = null; this.err = ""; this._rendered = null; this._render(true); this._loadHistory(); }
         else if (a === "undo") await this._undo();
         else if (a === "qminus" || a === "qplus") { const q = $("#qty"); q.value = Math.max(1, (Number(q.value) || 1) + (a === "qplus" ? 1 : -1)); }
-        else if (a === "del") await this._call("remove_item", { item_id: id });
+        else if (a === "del") { if ((await this._call("remove_item", { item_id: id })) && this.view === "detail") this._back("list"); }
         else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), name: f.name, brand: f.brand, category: f.category, image: f.image }; this._rendered = null; this._render(true); }
@@ -396,7 +458,7 @@ class FridgeManagerPanel extends HTMLElement {
           const res = await this._call("add_freezer", { name }, true);
           if (!res) return;
           for (let k = 1; k <= this.nf.cnt; k++) await this._call("add_location", { freezer_id: res.id, name: `Tiroir ${k}` });
-          this.view = "manage"; this._rendered = null; this._render(true);
+          this._back("manage");
         }
         else if (a === "addloc") { const n = val(`[data-newloc="${id}"]`).trim(); if (n) await this._call("add_location", { freezer_id: id, name: n }); }
         else if (a === "locdel") {
@@ -429,7 +491,7 @@ class FridgeManagerPanel extends HTMLElement {
     }
     if (!(await this._call(isFz ? "remove_freezer" : "remove_location", data))) { this.sheet = null; this._render(true); return; }
     this.sheet = null;
-    if (isFz) { if (this.freezer === sh.id) this.freezer = "all"; this.view = "manage"; this.fzId = null; }
+    if (isFz) { if (this.freezer === sh.id) this.freezer = "all"; this.fzId = null; this._back("manage"); return; }
     this._rendered = null; this._render(true);
   }
 
@@ -464,7 +526,7 @@ class FridgeManagerPanel extends HTMLElement {
       if (d.expires_on) upd.expires_on = d.expires_on;
       const mv = { item_id: d.edit_id, freezer_id: d.freezer_id };
       if (d.location_id) mv.location_id = d.location_id;
-      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.view = "detail"; this.detailId = d.edit_id; this.draft = {}; this._rendered = null; this._render(true); }
+      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.detailId = d.edit_id; this._back("detail"); }
       return;
     }
     const data = { name: d.name, category: d.category, qty: d.qty, unit: d.unit, freezer_id: d.freezer_id, frozen_on: d.frozen_on };
@@ -474,7 +536,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (d.expires_on) data.expires_on = d.expires_on;
     if (await this._call("add_item", data)) {
       if (this.shadowRoot.querySelector("#savefav")?.checked) await this._call("add_favorite", { name: d.name, category: d.category, brand: d.brand || undefined, image: d.image || undefined });
-      this.view = "list"; this.draft = {}; this._rendered = null; this._render(true);
+      this._back("list");
     }
   }
 }
