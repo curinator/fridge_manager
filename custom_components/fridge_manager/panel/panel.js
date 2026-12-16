@@ -4,6 +4,8 @@ const CAT_LABELS = {
   plats_cuisines: "Plats cuisinés", pain: "Pain", produits_laitiers: "Produits laitiers", glaces: "Glaces", autre: "Autre",
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
+const frDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const days = (iso, today) => Math.round((new Date(iso + "T00:00") - new Date(today + "T00:00")) / 864e5);
 
 const STYLE = `
@@ -20,8 +22,28 @@ header button{background:rgba(255,255,255,.2)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
 .tabs button{white-space:nowrap}.tabs button.on{outline:2px solid var(--primary-color)}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px;margin:8px 0;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
-.item{display:flex;align-items:center;gap:10px}.item img{width:44px;height:44px;object-fit:cover;border-radius:6px}
-.item .t{flex:1;min-width:0}.item .n{font-weight:600}.item .s{font-size:13px;color:var(--secondary-text-color)}
+.n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
+.fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
+.fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
+button.dr{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-radius:0;background:var(--secondary-background-color);color:var(--primary-text-color);text-align:left;font-weight:500;border-top:1px solid var(--divider-color)}
+.dr .cnt{font-size:12px;font-weight:400;padding:2px 10px;border-radius:10px;background:var(--divider-color)}
+.dr .arr{transition:transform .15s}.dr.shut .arr{transform:rotate(-90deg)}
+.it{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--divider-color)}
+.th{width:48px;height:48px;border-radius:8px;flex:none;object-fit:cover;background:var(--secondary-background-color);color:var(--secondary-text-color);font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center}
+button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}
+.chip{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
+.qty{display:flex;align-items:stretch;flex:none;border-radius:10px;overflow:hidden;background:var(--secondary-background-color)}
+.qty .q{width:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
+.qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
+.qty button{width:48px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
+.qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard button{min-height:56px;padding:0 24px;font-size:17px;font-weight:600}
+.big{font-size:48px;font-weight:700;line-height:1}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--divider-color)}.kv:first-child{border-top:0}.kv .chip{margin:0 0 0 8px}
+.acts{display:flex;flex-direction:column;gap:10px}.acts button{min-height:48px;font-size:16px;font-weight:500}
+button.outline{background:transparent;border:1px solid var(--error-color,#c00);color:var(--error-color,#c00)}
+.step{display:flex;gap:6px}.step button{width:48px;flex:none;font-size:22px;padding:0}.step input{text-align:center;font-size:24px;font-weight:700;padding:0}
+.toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;min-height:52px;border-radius:10px;background:var(--primary-text-color);color:var(--primary-background-color);box-shadow:0 4px 16px rgba(0,0,0,.4);z-index:5}
+.toast span{flex:1;font-size:14px}.toast button{min-height:44px;font-weight:700;text-transform:uppercase}
 .exp{color:var(--success-color,#2a2)}.soon{color:var(--warning-color,#e80)}.over{color:var(--error-color,#c00);font-weight:600}
 label{display:block;margin:10px 0 2px;font-size:13px;color:var(--secondary-text-color)}
 input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
@@ -37,6 +59,7 @@ class FridgeManagerPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.state = null; this.view = "list"; this.freezer = "all"; this.err = ""; this.draft = {}; this.results = null;
+    this.closed = new Set(); this.toast = null; this.detailId = null;
     this._unsub = null;
   }
   set hass(h) {
@@ -52,9 +75,12 @@ class FridgeManagerPanel extends HTMLElement {
   async _subscribe() {
     this._unsub = await this._hass.connection.subscribeMessage((s) => { this.state = s; this._render(); }, { type: "fridge_manager/subscribe" });
   }
-  async _call(service, data) {
+  async _call(service, data, withResponse = false) {
     this.err = "";
-    try { return await this._hass.callService("fridge_manager", service, data); }
+    try {
+      if (!withResponse) return await this._hass.callService("fridge_manager", service, data);
+      return (await this._hass.callWS({ type: "call_service", domain: "fridge_manager", service, service_data: data, return_response: true })).response;
+    }
     catch (e) { this.err = e.message || String(e); this._render(true); return null; }
   }
 
@@ -62,33 +88,109 @@ class FridgeManagerPanel extends HTMLElement {
     const s = this.state;
     if (!s) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><main class="empty">Chargement…</main>`; return; }
     if (this.view === "add" && !force && this._rendered === "add") return; // ne pas écraser la saisie en cours
+    if (this.view === "detail" && !s.items.some((x) => x.id === this.detailId)) this.view = "list"; // produit supprimé ou vidé
     this._rendered = this.view;
-    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", add: "Ajouter un produit", manage: "Gérer" }[this.view];
-    const back = this.view !== "list" ? `<button data-a="go" data-v="list">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
-    const acts = this.view === "list" ? `<button data-a="go" data-v="manage">⚙</button><button data-a="go" data-v="add">＋</button>` : "";
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>`;
+    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", history: "Historique", detail: "Détail du produit", add: "Ajouter un produit", manage: "Gérer" }[this.view];
+    const back = this.view !== "list" ? `<button data-a="back">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
+    const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage">⚙</button><button data-a="go" data-v="add">＋</button>` : "";
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${title}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}`;
     this._bind();
   }
 
   _list(s) {
     const tabs = [{ id: "all", name: "Tous" }, ...s.freezers].map((f) => `<button class="sec ${this.freezer === f.id ? "on" : ""}" data-a="fz" data-id="${f.id}">${esc(f.name)}</button>`).join("");
-    const fzName = Object.fromEntries(s.freezers.map((f) => [f.id, f.name]));
-    const locName = Object.fromEntries(s.locations.map((l) => [l.id, l.name]));
-    const items = s.items.filter((i) => this.freezer === "all" || i.freezer_id === this.freezer).sort((a, b) => a.expires_on.localeCompare(b.expires_on));
-    const rows = items.map((i) => {
-      const d = days(i.expires_on, s.today);
-      const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
-      const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
-      const place = [this.freezer === "all" ? fzName[i.freezer_id] : "", i.location_id ? locName[i.location_id] : ""].filter(Boolean).join(" · ");
-      return `<div class="card item">${i.image ? `<img src="${esc(i.image)}" alt="">` : ""}<div class="t"><div class="n">${esc(i.name)} ×${i.qty}</div>
-        <div class="s">${esc([i.brand, CAT_LABELS[i.category], place].filter(Boolean).join(" · "))}</div>
-        <div class="s ${cls}">${esc(i.expires_on)} — ${when}</div></div>
-        <button class="ico" data-a="use" data-id="${i.id}" title="Consommer 1">−1</button>
-        <button class="ico sec" data-a="edit" data-id="${i.id}" title="Modifier">✎</button>
-        <button class="ico sec" data-a="dup" data-id="${i.id}" title="Dupliquer">⧉</button>
-        <button class="ico danger" data-a="del" data-id="${i.id}" title="Supprimer">✕</button></div>`;
+    const byExp = (a, b) => a.expires_on.localeCompare(b.expires_on);
+    const cards = s.freezers.filter((f) => this.freezer === "all" || f.id === this.freezer).map((f) => {
+      const items = s.items.filter((i) => i.freezer_id === f.id);
+      const urgent = items.filter((i) => days(i.expires_on, s.today) <= s.threshold_days).length;
+      const groups = [...s.locations.filter((l) => l.freezer_id === f.id), { id: "", name: "Sans tiroir" }]
+        .map((g) => ({ id: f.id + ":" + g.id, name: g.name, items: items.filter((i) => (i.location_id || "") === g.id).sort(byExp) }))
+        .filter((g) => g.items.length);
+      const drawers = groups.map((g) => {
+        const shut = this.closed.has(g.id);
+        return `<button class="dr ${shut ? "shut" : ""}" data-a="tgl" data-id="${g.id}" aria-expanded="${!shut}"><span class="arr">▾</span><span style="flex:1">${esc(g.name)}</span><span class="cnt">${g.items.length}</span></button>${shut ? "" : g.items.map((i) => this._row(i, s)).join("")}`;
+      }).join("");
+      return `<section class="fz"><div class="fzh"><div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="s">${items.length} produit${items.length > 1 ? "s" : ""}</div></div>${urgent ? `<span class="chip soon">${urgent} à consommer</span>` : ""}</div>${drawers || '<div class="empty">Vide.</div>'}</section>`;
     }).join("");
-    return `<div class="tabs">${tabs}</div>${rows || '<div class="empty">Aucun produit.</div>'}`;
+    return `<div class="tabs">${tabs}</div>${s.items.length ? cards : '<div class="empty">Aucun produit.</div>'}`;
+  }
+
+  _row(i, s) {
+    const d = days(i.expires_on, s.today);
+    const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
+    const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
+    const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${esc(i.name.charAt(0).toUpperCase())}</span>`;
+    const meta = [i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · ");
+    return `<div class="it">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
+      <div class="qty"><div class="q"><b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
+  }
+
+  _detail(s) {
+    const i = s.items.find((x) => x.id === this.detailId);
+    const d = days(i.expires_on, s.today);
+    const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
+    const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
+    const name = (list, id) => list.find((x) => x.id === id)?.name ?? "—";
+    const kv = (k, v) => `<div class="kv"><span class="s">${k}</span><span>${v}</span></div>`;
+    return `${this._photo(i.image)}<h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div>
+      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}">Consommer −1</button></div>
+      <div class="card" style="padding:0">${kv("Congélateur", esc(name(s.freezers, i.freezer_id)))}${kv("Tiroir", esc(name(s.locations, i.location_id)))}${kv("Congelé le", frDate(i.frozen_on))}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
+      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
+  }
+
+  _history(s) {
+    if (!this.history) return '<div class="empty">Chargement…</div>';
+    if (!this.history.length) return '<div class="empty">Aucun événement.</div>';
+    const fz = Object.fromEntries(s.freezers.map((f) => [f.id, f.name]));
+    const kind = { added: ["+", "Ajouté", "exp"], consumed: ["−", "Consommé", "soon"], adjusted: ["±", "Ajusté", ""], removed: ["✕", "Supprimé", "over"] };
+    let day = "";
+    return this.history.map((e) => {
+      const t = new Date(e.ts), d = t.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+      let [sign, label, cls] = kind[e.event] || ["", e.event, ""];
+      if (e.event === "adjusted") { sign = e.qty > 0 ? "+" : "−"; cls = e.qty > 0 ? "exp" : "soon"; }
+      const n = Math.abs(e.qty);
+      const head = d !== day ? `<h2 style="text-transform:capitalize">${esc(d)}</h2>` : "";
+      day = d;
+      const unit = esc(unitOf({ qty: n, unit: e.unit }));
+      return `${head}<div class="card it" style="border-top:0"><span class="${cls}" style="font-size:20px;font-weight:700;width:28px;text-align:center">${sign}</span>
+        <div style="flex:1;min-width:0"><div class="n">${esc(e.name)}</div><div class="s">${label} · ${n} ${unit} · ${esc([e.brand, fz[e.freezer_id]].filter(Boolean).join(" · "))}</div></div>
+        <span class="s">${t.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span></div>`;
+    }).join("");
+  }
+
+  async _loadHistory() {
+    try { this.history = await this._hass.callWS({ type: "fridge_manager/history", limit: 200 }); }
+    catch (e) { this.err = e.message || String(e); this.history = []; }
+    if (this.view === "history") { this._rendered = null; this._render(true); }
+  }
+
+  _photo(url) {
+    return url ? `<img class="photo" src="${esc(url.replace(/\.100\.jpg$/, ".400.jpg"))}" onerror="this.onerror=null;this.src='${esc(url)}'" alt="">` : "";
+  }
+
+  _toast() {
+    return this.toast ? `<div class="toast" role="status"><span>${esc(this.toast.text)}</span><button data-a="undo">Annuler</button></div>` : "";
+  }
+
+  _hideToast() {
+    clearTimeout(this._tt); this.toast = null;
+    this.shadowRoot.querySelector(".toast")?.remove(); // pas de re-rendu complet : ne pas écraser un formulaire en cours
+  }
+
+  async _consume(id) {
+    const it = this.state.items.find((x) => x.id === id);
+    const res = it && (await this._call("consume_item", { item_id: id }, true));
+    if (!res) return;
+    this.toast = { event_id: res.event_id, text: `${it.name} : 1 consommé` };
+    clearTimeout(this._tt); this._tt = setTimeout(() => this._hideToast(), 5000);
+    this._rendered = null; this._render(true);
+  }
+
+  async _undo() {
+    const id = this.toast?.event_id;
+    if (!id) return;
+    this._hideToast();
+    await this._call("undo_consume", { event_id: id });
   }
 
   _add(s) {
@@ -104,15 +206,16 @@ class FridgeManagerPanel extends HTMLElement {
     const search = editing ? "" : off.state === "ready"
       ? `<div class="row"><input id="q" placeholder="Rechercher dans Open Food Facts" value="${esc(d.q)}"><button data-a="search">Chercher</button></div><div id="res">${this._hits()}</div>`
       : `<div class="s">Recherche Open Food Facts indisponible : base non installée (⚙ Gérer pour la télécharger).</div>`;
-    const photo = d.image ? `<img class="photo" src="${esc(d.image.replace(/\.100\.jpg$/, ".400.jpg"))}" onerror="this.onerror=null;this.src='${esc(d.image)}'" alt="">` : "";
-    return `${photo}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
+    const unitOpts = [...new Set(["unité", "paquet", "portion", "bac", d.unit])].filter(Boolean).map((u) => `<option ${u === (d.unit || "unité") ? "selected" : ""}>${esc(u)}</option>`).join("");
+    return `${this._photo(d.image)}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
       <label>Nom</label><input id="name" value="${esc(d.name)}">
       <label>Marque</label><input id="brand" value="${esc(d.brand)}">
-      <div class="row"><div><label>Catégorie</label><select id="category">${catOpts}</select></div><div><label>Quantité</label><input id="qty" type="number" min="1" value="${d.qty || 1}"></div></div>
+      <label>Catégorie</label><select id="category">${catOpts}</select>
+      <div class="row"><div><label>Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1">−</button><input id="qty" type="number" min="1" value="${d.qty || 1}"><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1">+</button></div></div><div style="flex:0 0 120px"><label>Unité</label><select id="unit">${unitOpts}</select></div></div>
       <div class="row"><div><label>Congélateur</label><select id="freezer">${fzOpts}</select></div><div><label>Tiroir</label><select id="location">${locOpts}</select></div></div>
       <div class="row"><div><label>Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label>Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
       ${editing ? "" : '<label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>'}
-      <p><button data-a="save">${editing ? "Enregistrer" : "Ajouter"}</button></p>`;
+      <div class="acts"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" data-a="back">Annuler</button>' : ""}</div>`;
   }
 
   _manage(s) {
@@ -156,10 +259,16 @@ class FridgeManagerPanel extends HTMLElement {
         if (a === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
         else if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; } this._keepDraft = false; this._rendered = null; this._render(true); }
         else if (a === "fz") { this.freezer = id; this._render(true); }
-        else if (a === "use") await this._call("consume_item", { item_id: id });
+        else if (a === "use") await this._consume(id);
+        else if (a === "detail") { this.detailId = id; this.view = "detail"; this.err = ""; this._rendered = null; this._render(true); }
+        else if (a === "back") { const e = this.view === "add" && this.draft.edit_id; this.view = e ? "detail" : "list"; this.detailId = e ? this.draft.edit_id : null; this.draft = {}; this.results = null; this.err = ""; this._rendered = null; this._render(true); }
+        else if (a === "tgl") { this.closed.has(id) ? this.closed.delete(id) : this.closed.add(id); this._render(true); }
+        else if (a === "hist") { this.view = "history"; this.history = null; this.err = ""; this._rendered = null; this._render(true); this._loadHistory(); }
+        else if (a === "undo") await this._undo();
+        else if (a === "qminus" || a === "qplus") { const q = $("#qty"); q.value = Math.max(1, (Number(q.value) || 1) + (a === "qplus" ? 1 : -1)); }
         else if (a === "del") await this._call("remove_item", { item_id: id });
-        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, image: i.image, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
-        else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
+        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
+        else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), name: f.name, brand: f.brand, category: f.category, image: f.image }; this._rendered = null; this._render(true); }
         else if (a === "search") await this._search();
         else if (a === "pick") { const r = this.results[Number(el.dataset.i)]; this.draft = { ...this._readDraft(), name: r.name, brand: r.brand, category: r.category, image: r.image }; this._rendered = null; this._render(true); }
@@ -190,26 +299,26 @@ class FridgeManagerPanel extends HTMLElement {
   async _search() {
     this.draft = this._readDraft();
     this.err = "";
-    try { this.results = await this._hass.callWS({ type: "fridge_manager/search", query: this.draft.q }); }
+    try { this.results = await this._hass.callWS({ type: "fridge_manager/search", query: this.draft.q || "" }); }
     catch (e) { this.err = e.message || String(e); this.results = []; }
     this._rendered = null; this._render(true);
   }
   _readDraft() {
     const v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
-    return { ...this.draft, q: v("#q") || this.draft.q, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
+    return { ...this.draft, q: v("#q") || this.draft.q, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, unit: v("#unit") || undefined, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
   }
   async _save() {
     const d = this._readDraft();
     if (d.edit_id) {
-      const upd = { item_id: d.edit_id, name: d.name, brand: d.brand, category: d.category, qty: d.qty };
+      const upd = { item_id: d.edit_id, name: d.name, brand: d.brand, category: d.category, qty: d.qty, unit: d.unit };
       if (d.frozen_on) upd.frozen_on = d.frozen_on;
       if (d.expires_on) upd.expires_on = d.expires_on;
       const mv = { item_id: d.edit_id, freezer_id: d.freezer_id };
       if (d.location_id) mv.location_id = d.location_id;
-      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.view = "list"; this.draft = {}; this._rendered = null; this._render(true); }
+      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.view = "detail"; this.detailId = d.edit_id; this.draft = {}; this._rendered = null; this._render(true); }
       return;
     }
-    const data = { name: d.name, category: d.category, qty: d.qty, freezer_id: d.freezer_id, frozen_on: d.frozen_on };
+    const data = { name: d.name, category: d.category, qty: d.qty, unit: d.unit, freezer_id: d.freezer_id, frozen_on: d.frozen_on };
     if (d.brand) data.brand = d.brand;
     if (d.image) data.image = d.image;
     if (d.location_id) data.location_id = d.location_id;

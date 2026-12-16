@@ -4,12 +4,12 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## État (v0.1.0)
 
-- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste par congélateur, ajout, modification/déplacement, duplication, favoris, gestion congélateurs/tiroirs/durées).
+- Fait : modèle de données, services, capteurs (`Produits`, `Bientôt périmés`, `Périmés`), options (seuil en jours), base Open Food Facts locale, WebSocket (`fridge_manager/list`, `subscribe`, `search`), panneau « Congélateurs » (liste groupée par congélateur et tiroir, écran de détail, ajout, modification/déplacement, duplication, favoris, annulation d'une consommation, historique des ajouts/consommations/suppressions, gestion congélateurs/tiroirs/durées).
 - À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
 
 ## Modèle
 
-- Congélateurs, tiroirs (par congélateur), produits (`qty` entier >= 1, `expires_on` figée à l'ajout).
+- Congélateurs, tiroirs (par congélateur), produits (`qty` entier >= 1, `unit` texte libre de 20 caractères max, « unité » par défaut — paquet, portion…, `expires_on` figée à l'ajout).
 - Durée par catégorie (jours) : catégories fixes, seule la durée est modifiable. Modifier une durée ne recalcule pas les produits existants.
 - Un premier congélateur « Congélateur » est créé si l'inventaire est vide.
 - Stockage : `.storage/fridge_manager.inventory`. Si le fichier est corrompu, HA le renomme en `.corrupt.<date>` (récupérable à la main) et l'intégration repart d'un inventaire vide : prévoir des sauvegardes HA.
@@ -17,7 +17,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 ## Services
 
 Écriture uniquement par services (`fridge_manager.*`) ; `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` (réponse de service).
-`add_item`, `update_item`, `consume_item`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `set_category_duration`, `add/remove_favorite`.
+`add_item`, `update_item`, `consume_item` (renvoie `{remaining, event_id}`), `undo_consume`, `remove_item`, `move_item`, `add/update/remove_freezer`, `add/update/remove_location`, `set_category_duration`, `add/remove_favorite`.
 Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; le dernier congélateur est insuppressible.
 
 ## Base Open Food Facts (locale)
@@ -31,7 +31,13 @@ Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; 
 
 ## Panneau
 
-Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Mode étroit : bouton ☰ pour rouvrir le menu HA. Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
+Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`). Lecture par WebSocket `subscribe` (état complet poussé à chaque changement), écriture par services. Liste groupée par congélateur puis tiroir (tiroirs repliables, tri par date d'expiration) ; toucher un produit ouvre son détail (modifier, dupliquer, supprimer). « −1 » consomme une unité et affiche un toast « Annuler » (5 s) : l'annulation remet 1 unité, ou recrée le produit (nouvel id) s'il avait été supprimé à 0. Bouton ⏱ : historique (200 derniers événements, du plus récent au plus ancien). Mode étroit : bouton ☰ pour rouvrir le menu HA. Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
+
+## Historique
+
+Journal `history` dans l'inventaire (`.storage`) : un événement par ajout (`added`), consommation (`consumed`, y compris l'unité qui vide le produit), suppression manuelle (`removed`) ou changement de quantité par `update_item` (`adjusted`, `qty` signée), avec `id`, `item_id`, date UTC, nom, marque, quantité, unité et congélateur (les produits supprimés disparaissent de l'inventaire, le journal garde donc le nom). Borné aux 2000 derniers événements. Lecture : WebSocket `fridge_manager/history` (`limit`, 200 par défaut), non inclus dans `subscribe`.
+
+Annulation : `consume_item` renvoie `{remaining, event_id}` ; `undo_consume(event_id)` rend la quantité au produit s'il existe encore (état courant conservé), sinon le recrée avec son id d'origine (copie stockée dans l'événement quand la consommation l'a vidé), puis retire l'événement du journal. Refusée si l'événement est inconnu ou déjà annulé, si le produit a été supprimé après une consommation partielle, ou si son congélateur n'existe plus (le tiroir supprimé devient « sans tiroir »). Le panneau annule la dernière consommation seulement (toast, 5 s).
 
 ## Capteurs
 

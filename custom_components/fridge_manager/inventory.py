@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 # Durées de conservation par défaut au congélateur, en jours (modifiables par l'utilisateur).
@@ -19,7 +19,9 @@ DEFAULT_DURATIONS: dict[str, int] = {
     "autre": 90,
 }
 DEFAULT_CATEGORY = "autre"
+DEFAULT_UNIT = "unité"
 DEFAULT_FREEZER_NAME = "Congélateur"
+HISTORY_MAX = 2000  # shortcut: journal borné aux 2000 derniers événements, à relever ou archiver si on veut un historique complet
 
 
 class InventoryError(ValueError):
@@ -46,6 +48,10 @@ def _clean_name(value: Any, field: str = "name") -> str:
     return name
 
 
+def _clean_unit(value: Any) -> str:
+    return str(value or "").strip()[:20] or DEFAULT_UNIT
+
+
 def _check_qty(value: Any, field: str = "qty") -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise InventoryError(f"{field}: entier >= 1 attendu")
@@ -63,6 +69,7 @@ class Inventory:
             "items": d.get("items", []),
             "durations": d.get("durations", {}),  # uniquement les écarts aux défauts
             "favorites": d.get("favorites", []),
+            "history": d.get("history", []),  # journal des ajouts / consommations / suppressions
         }
         if not self.data["freezers"]:
             self.add_freezer(DEFAULT_FREEZER_NAME)
@@ -139,6 +146,29 @@ class Inventory:
         else:
             self.data["durations"][category] = days
 
+    # --- journal ---
+    def _log(self, event: str, item: dict[str, Any], qty: int) -> dict[str, Any]:
+        """Ajoute un événement ; `qty` est signée pour `adjusted`. Retourne l'événement."""
+        h = self.data["history"]
+        ev = {
+                "id": _new_id(),
+                "item_id": item["id"],
+                "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "event": event,  # added | consumed | removed | adjusted
+                "name": item["name"],
+                "brand": item.get("brand", ""),
+                "qty": qty,
+                "unit": item.get("unit", DEFAULT_UNIT),
+                "freezer_id": item["freezer_id"],
+        }
+        h.append(ev)
+        del h[:-HISTORY_MAX]
+        return ev
+
+    def history(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Événements les plus récents d'abord."""
+        return self.data["history"][::-1][: max(1, min(limit, HISTORY_MAX))]
+
     # --- produits ---
     def add_item(
         self,
@@ -149,6 +179,7 @@ class Inventory:
         location_id: str | None = None,
         category: str = DEFAULT_CATEGORY,
         qty: int = 1,
+        unit: str = DEFAULT_UNIT,
         expires_on: date | str | None = None,
         brand: str = "",
         image: str = "",
@@ -170,16 +201,19 @@ class Inventory:
                 "image": str(image).strip(),
                 "category": category,
                 "qty": qty,
+                "unit": _clean_unit(unit),
                 "frozen_on": frozen.isoformat(),
                 "expires_on": expires.isoformat(),
                 "freezer_id": fid,
                 "location_id": location_id or None,
             }
         )
+        self._log("added", self.data["items"][-1], qty)
         return iid
 
     def update_item(self, item_id: str, **fields: Any) -> None:
         item = self.item(item_id)
+        old_qty = item["qty"]
         new = dict(item)
         for key, value in fields.items():
             if value is None:
@@ -192,6 +226,8 @@ class Inventory:
                 new[key] = self._check_category(value)
             elif key == "qty":
                 new[key] = _check_qty(value)
+            elif key == "unit":
+                new[key] = _clean_unit(value)
             elif key in ("frozen_on", "expires_on"):
                 new[key] = _to_date(value, key).isoformat()
             elif key == "location_id":
@@ -200,6 +236,8 @@ class Inventory:
             else:
                 raise InventoryError(f"champ inconnu: {key}")
         item.update(new)
+        if item["qty"] != old_qty:
+            self._log("adjusted", item, item["qty"] - old_qty)
 
     def move_item(self, item_id: str, freezer_id: str, location_id: str | None = None) -> None:
         item = self.item(item_id)
@@ -208,19 +246,45 @@ class Inventory:
         item["freezer_id"] = freezer_id
         item["location_id"] = location_id or None
 
-    def consume_item(self, item_id: str, amount: int = 1) -> int:
-        """Décrémente la quantité ; supprime le produit à 0. Retourne la quantité restante."""
+    def consume_item(self, item_id: str, amount: int = 1) -> tuple[int, str]:
+        """Décrémente la quantité ; supprime le produit à 0. Retourne (quantité restante, id de l'événement)."""
         item = self.item(item_id)
         _check_qty(amount, "amount")
         if amount > item["qty"]:
             raise InventoryError(f"quantité insuffisante ({item['qty']} restant)")
+        ev = self._log("consumed", item, amount)
         item["qty"] -= amount
         if item["qty"] == 0:
-            self.remove_item(item_id)
-        return item["qty"]
+            ev["item"] = dict(item)  # copie pour pouvoir recréer le produit (seul cas où l'état courant ne suffit pas)
+            self._drop(item_id)
+        return item["qty"], ev["id"]
+
+    def undo_consume(self, event_id: str) -> None:
+        """Annule une consommation : rend la quantité (au produit s'il existe, sinon en le recréant) et retire l'événement."""
+        h = self.data["history"]
+        ev = next((e for e in h if e["id"] == event_id and e["event"] == "consumed"), None)
+        if ev is None:
+            raise InventoryError("événement inconnu ou déjà annulé")
+        item = next((i for i in self.data["items"] if i["id"] == ev["item_id"]), None)
+        if item is not None:
+            item["qty"] += ev["qty"]
+        elif "item" in ev:
+            snap = {**ev["item"], "qty": ev["qty"]}
+            if not any(f["id"] == snap["freezer_id"] for f in self.data["freezers"]):
+                raise InventoryError("le congélateur du produit a été supprimé")
+            if snap.get("location_id") and not any(l["id"] == snap["location_id"] for l in self.data["locations"]):
+                snap["location_id"] = None
+            self.data["items"].append(snap)
+        else:
+            raise InventoryError("le produit a été supprimé entre-temps")
+        h.remove(ev)
 
     def remove_item(self, item_id: str) -> None:
-        self.item(item_id)
+        item = self.item(item_id)
+        self._log("removed", item, item["qty"])
+        self._drop(item_id)
+
+    def _drop(self, item_id: str) -> None:
         self.data["items"] = [i for i in self.data["items"] if i["id"] != item_id]
 
     # --- favoris ---

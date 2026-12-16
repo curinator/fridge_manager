@@ -20,7 +20,7 @@ def _payload(hass: HomeAssistant, manager: Manager) -> dict[str, Any]:
     entries = hass.config_entries.async_entries(DOMAIN)
     threshold = entries[0].options.get(CONF_THRESHOLD_DAYS, DEFAULT_THRESHOLD_DAYS) if entries else DEFAULT_THRESHOLD_DAYS
     return {
-        **inv.data,
+        **{k: v for k, v in inv.data.items() if k != "history"},  # le journal a sa propre commande
         "durations": {c: inv.duration(c) for c in DEFAULT_DURATIONS},  # durées effectives
         "threshold_days": threshold,
         "off": manager.off,
@@ -65,7 +65,15 @@ async def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         connection.send_result(msg["id"], await manager.async_search_off(msg["query"]))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/history", vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=2000))})
+@callback
+def ws_history(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if (manager := _manager(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], manager.inventory.history(msg["limit"]))
+
+
 def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_search)
+    websocket_api.async_register_command(hass, ws_history)

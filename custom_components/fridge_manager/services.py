@@ -34,7 +34,8 @@ def _update_item(inv: Inventory, d: dict[str, Any]) -> None:
 
 
 def _consume(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
-    return {"remaining": inv.consume_item(d["item_id"], d["amount"])}
+    remaining, event_id = inv.consume_item(d["item_id"], d["amount"])
+    return {"remaining": remaining, "event_id": event_id}
 
 
 def _move_item(inv: Inventory, d: dict[str, Any]) -> None:
@@ -50,6 +51,7 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
                 vol.Optional("location_id"): _ID,
                 vol.Optional("category", default=DEFAULT_CATEGORY): _CATEGORY,
                 vol.Optional("qty", default=1): _QTY,
+                vol.Optional("unit"): cv.string,
                 vol.Optional("frozen_on"): cv.date,
                 vol.Optional("expires_on"): cv.date,
                 vol.Optional("brand"): cv.string,
@@ -66,6 +68,7 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
                 vol.Optional("location_id"): _ID,
                 vol.Optional("category"): _CATEGORY,
                 vol.Optional("qty"): _QTY,
+                vol.Optional("unit"): cv.string,
                 vol.Optional("frozen_on"): cv.date,
                 vol.Optional("expires_on"): cv.date,
                 vol.Optional("brand"): cv.string,
@@ -78,6 +81,7 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
         vol.Schema({vol.Required("item_id"): _ID, vol.Optional("amount", default=1): _QTY}),
         _consume,
     ),
+    "undo_consume": (vol.Schema({vol.Required("event_id"): _ID}), lambda inv, d: inv.undo_consume(d["event_id"])),
     "remove_item": (vol.Schema({vol.Required("item_id"): _ID}), lambda inv, d: inv.remove_item(d["item_id"])),
     "move_item": (
         vol.Schema({vol.Required("item_id"): _ID, vol.Required("freezer_id"): _ID, vol.Optional("location_id"): _ID}),

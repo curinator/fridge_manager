@@ -54,12 +54,87 @@ class InventoryTest(unittest.TestCase):
         with self.assertRaises(InventoryError):
             self.inv.move_item(i, self.f1, l2)
 
+    def test_unit_default_custom_and_update(self):
+        i = self.inv.add_item(name="x", frozen_on=D)
+        self.assertEqual(self.inv.item(i)["unit"], "unité")
+        j = self.inv.add_item(name="y", frozen_on=D, unit=" paquet ")
+        self.assertEqual(self.inv.item(j)["unit"], "paquet")
+        self.inv.update_item(j, unit="portion")
+        self.assertEqual(self.inv.item(j)["unit"], "portion")
+        self.inv.update_item(j, unit=" ")
+        self.assertEqual(self.inv.item(j)["unit"], "unité")
+
+    def test_history_logs_add_consume_remove(self):
+        i = self.inv.add_item(name="x", frozen_on=D, qty=2, unit="paquet")
+        self.inv.consume_item(i)
+        self.inv.consume_item(i)  # à 0 : le produit disparaît, un seul événement « consumed » (pas de « removed »)
+        j = self.inv.add_item(name="y", frozen_on=D)
+        self.inv.remove_item(j)
+        self.assertEqual([e["event"] for e in self.inv.history()], ["removed", "added", "consumed", "consumed", "added"])
+        last = self.inv.history()[3]
+        self.assertEqual((last["name"], last["qty"], last["unit"]), ("x", 1, "paquet"))
+
+    def test_undo_consume_partial_keeps_current_state(self):
+        i = self.inv.add_item(name="x", frozen_on=D, qty=3)
+        _, ev = self.inv.consume_item(i)
+        self.inv.update_item(i, name="y")
+        self.inv.undo_consume(ev)
+        self.assertEqual((self.inv.item(i)["name"], self.inv.item(i)["qty"]), ("y", 3))
+        self.assertNotIn("consumed", [e["event"] for e in self.inv.history()])
+        with self.assertRaises(InventoryError):  # double annulation
+            self.inv.undo_consume(ev)
+
+    def test_undo_consume_recreates_emptied_item_with_same_id(self):
+        f2 = self.inv.add_freezer("Garage")
+        l2 = self.inv.add_location(f2, "t")
+        i = self.inv.add_item(name="x", frozen_on=D, freezer_id=f2, location_id=l2, unit="paquet")
+        _, ev = self.inv.consume_item(i)
+        self.assertEqual(self.inv.data["items"], [])
+        self.inv.remove_location(l2)
+        self.inv.undo_consume(ev)
+        it = self.inv.item(i)
+        self.assertEqual((it["qty"], it["unit"], it["freezer_id"], it["location_id"]), (1, "paquet", f2, None))
+        self.assertNotIn("item", [k for e in self.inv.history() for k in e])
+
+    def test_undo_consume_refused_cases(self):
+        with self.assertRaises(InventoryError):
+            self.inv.undo_consume("inconnu")
+        i = self.inv.add_item(name="x", frozen_on=D, qty=2)
+        _, ev = self.inv.consume_item(i)
+        self.inv.remove_item(i)  # supprimé après une consommation partielle : pas de résurrection
+        with self.assertRaises(InventoryError):
+            self.inv.undo_consume(ev)
+        f2 = self.inv.add_freezer("Garage")
+        j = self.inv.add_item(name="y", frozen_on=D, freezer_id=f2)
+        _, ev2 = self.inv.consume_item(j)
+        self.inv.remove_freezer(f2)
+        with self.assertRaises(InventoryError):
+            self.inv.undo_consume(ev2)
+
+    def test_adjusted_logged_only_when_qty_changes(self):
+        i = self.inv.add_item(name="x", frozen_on=D, qty=2)
+        self.inv.update_item(i, name="y", qty=2)
+        self.assertEqual([e["event"] for e in self.inv.history()], ["added"])
+        self.inv.update_item(i, qty=5)
+        self.inv.update_item(i, qty=4)
+        self.assertEqual([e["qty"] for e in self.inv.history()[:2]], [-1, 3])
+
+    def test_history_is_capped(self):
+        old = inv_mod.HISTORY_MAX
+        inv_mod.HISTORY_MAX = 3
+        try:
+            for n in range(5):
+                self.inv.add_item(name=f"p{n}", frozen_on=D)
+        finally:
+            inv_mod.HISTORY_MAX = old
+        self.assertEqual([e["name"] for e in self.inv.history()], ["p4", "p3", "p2"])
+
     def test_consume(self):
         i = self.inv.add_item(name="x", frozen_on=D, qty=2)
-        self.assertEqual(self.inv.consume_item(i), 1)
+        self.assertEqual(self.inv.consume_item(i)[0], 1)
         with self.assertRaises(InventoryError):
             self.inv.consume_item(i, 2)
-        self.assertEqual(self.inv.consume_item(i), 0)
+        self.assertEqual(self.inv.consume_item(i)[0], 0)
         self.assertEqual(self.inv.data["items"], [])
 
     def test_remove_freezer_rules(self):

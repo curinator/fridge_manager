@@ -5,6 +5,7 @@ add_item:
     location_id: {selector: {text: {}}}
     category: {selector: {text: {}}}
     qty: {selector: {number: {min: 1, mode: box}}}
+    unit: {selector: {text: {}}}
     frozen_on: {selector: {date: {}}}
     expires_on: {selector: {date: {}}}
     brand: {selector: {text: {}}}
@@ -16,6 +17,7 @@ update_item:
     location_id: {selector: {text: {}}}
     category: {selector: {text: {}}}
     qty: {selector: {number: {min: 1, mode: box}}}
+    unit: {selector: {text: {}}}
     frozen_on: {selector: {date: {}}}
     expires_on: {selector: {date: {}}}
     brand: {selector: {text: {}}}
@@ -24,6 +26,9 @@ consume_item:
   fields:
     item_id: {required: true, selector: {text: {}}}
     amount: {selector: {number: {min: 1, mode: box}}}
+undo_consume:
+  fields:
+    event_id: {required: true, selector: {text: {}}}
 remove_item:
   fields:
     item_id: {required: true, selector: {text: {}}}
