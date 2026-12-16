@@ -22,10 +22,10 @@ Suppression d'un congélateur ou d'un tiroir refusée s'il reste des produits ; 
 
 ## Base Open Food Facts (locale)
 
-- Recherche texte dans une base SQLite FTS5 construite depuis l'export CSV d'Open Food Facts (produits vendus en France, avec nom et code) : `/config/fridge_manager_off.db`, ~325 Mo, ~1,18 M de produits. Sans accents ni casse, préfixes acceptés, requêtes d'un seul caractère ignorées.
+- Recherche texte dans une base SQLite FTS5 construite depuis l'export CSV d'Open Food Facts (produits vendus en France, avec nom et code) : `<dossier média>/fridge_manager/fridge_manager_off.db` (`/media` sur HA OS), ~325 Mo, ~1,18 M de produits. Sans accents ni casse, préfixes acceptés, requêtes d'un seul caractère ignorées.
 - Premier téléchargement manuel : panneau > ⚙ Gérer > Télécharger, ou service `fridge_manager.refresh_off_db`. Le CSV (~1,6 Go) est lu en flux, jamais écrit sur disque. Ensuite, contrôle chaque nuit à 03:30 : mise à jour si la base a plus de 7 jours. En cas d'échec, l'ancienne base reste utilisable.
 - Mesuré sur un HA de dev Docker (Mac) : ~7 min avec journal et fsync SQLite désactivés pendant la construction. Avec journal activé sur le volume monté, la construction n'avait pas fini après ~14 min (interrompue). Non mesuré sur HA Green.
-- La base est dans `/config` : elle est incluse dans les sauvegardes HA.
+- La base est dans le dossier média, pas dans `/config` : l'inventaire (`.storage`) est sauvegardé avec les réglages HA, la base OFF ne l'est que si « Média » est inclus dans la sauvegarde (la décocher ; elle se re-télécharge depuis le panneau).
 - Catégorie du produit déduite des `categories_tags` OFF (sinon « autre »).
 - Données © contributeurs Open Food Facts, licence ODbL (citation obligatoire ; une base dérivée redistribuée doit rester ouverte).
 
@@ -45,5 +45,5 @@ Copier `custom_components/fridge_manager/` dans `/config/custom_components/`, re
 
 - Tests logique : `python3 -m unittest discover -s tests`
 - HA de dev (jamais la prod) :
-  `docker run -d --name fridge_manager_dev -p 8123:8123 -e TZ=Europe/Paris -v "$PWD/dev_config:/config" -v "$PWD/custom_components/fridge_manager:/config/custom_components/fridge_manager" ghcr.io/home-assistant/home-assistant:stable`
+  `docker run -d --name fridge_manager_dev -p 8123:8123 -e TZ=Europe/Paris -v "$PWD/dev_config:/config" -v "$PWD/dev_media:/media" -v "$PWD/custom_components/fridge_manager:/config/custom_components/fridge_manager" ghcr.io/home-assistant/home-assistant:stable`
   (`dev_config/` est ignoré par git ; y mettre `default_config:` dans `configuration.yaml`). Changement Python : `docker restart fridge_manager_dev`.

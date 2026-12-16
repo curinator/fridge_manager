@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import logging
 import time
 from datetime import datetime
@@ -29,7 +30,9 @@ class Manager:
         self.hass = hass
         self._store = _Store(hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True)
         self.inventory = Inventory()
-        self.off_path = hass.config.path(OFF_DB_FILE)
+        # Dossier média (/media sur HA OS), pas /config : les sauvegardes HA ne peuvent exclure qu'un dossier de base entier
+        media = next(iter(hass.config.media_dirs.values()), hass.config.path("media"))
+        self.off_path = os.path.join(media, "fridge_manager", OFF_DB_FILE)
         self.off: dict[str, Any] = {"state": "missing", "count": 0, "updated": None, "error": None}
 
     async def async_load(self) -> None:
