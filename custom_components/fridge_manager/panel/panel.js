@@ -6,6 +6,24 @@ const CAT_LABELS = {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
 const frDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const norm = (x) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// distance d'édition avec transposition (une inversion de deux lettres compte pour 1)
+const dist = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+};
+// le mot saisi correspond s'il est contenu dans le texte, ou (dès 4 lettres) à 1 faute près (2 dès 7 lettres) du début d'un mot
+const fuzzy = (t, hay) => {
+  if (hay.includes(t)) return true;
+  if (t.length < 4) return false;
+  const k = t.length >= 7 ? 2 : 1;
+  return hay.split(/\s+/).some((w) => [t.length - 1, t.length, t.length + 1].some((L) => dist(t, w.slice(0, L)) <= k));
+};
 const days = (iso, today) => Math.round((new Date(iso + "T00:00") - new Date(today + "T00:00")) / 864e5);
 
 const STYLE = `
@@ -31,6 +49,7 @@ header button{background:rgba(255,255,255,.2)}
 .sheet label.rd{display:flex;align-items:flex-start;gap:12px;min-height:44px;margin:0;font-size:15px;color:var(--primary-text-color)}.sheet label.rd input{width:22px;height:22px;flex:none}
 .durr{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--divider-color)}.durr:first-child{border-top:0}.durr input{width:88px;text-align:right}
 .fab{position:fixed;right:16px;bottom:16px;width:56px;height:56px;padding:0;border-radius:50%;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.4);z-index:4}.toast+.fab{bottom:84px}
+[hidden]{display:none!important}.fltr{margin-bottom:8px}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
@@ -68,7 +87,7 @@ class FridgeManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.state = null; this.view = "list"; this.freezer = "all"; this.err = ""; this.draft = {}; this.results = null;
+    this.state = null; this.view = "list"; this.freezer = "all"; this.flt = ""; this.err = ""; this.draft = {}; this.results = null;
     this.closed = new Set(); this.toast = null; this.detailId = null; this.fzId = null; this.sheet = null; this.nf = { name: "", cnt: 3 };
     this._unsub = null;
     // ripple sur tous les boutons (délégation : les boutons sont recréés à chaque rendu)
@@ -147,20 +166,32 @@ class FridgeManagerPanel extends HTMLElement {
 
   _list(s) {
     const tabs = [{ id: "all", name: "Tous" }, ...s.freezers].map((f) => `<button class="sec ${this.freezer === f.id ? "on" : ""}" data-a="fz" data-id="${f.id}">${esc(f.name)}</button>`).join("");
+    return `<div class="row fltr"><input id="flt" type="search" placeholder="Filtrer les produits" aria-label="Filtrer les produits" value="${esc(this.flt)}"><button class="ib sec" id="fltreset" data-a="fltreset" aria-label="Réinitialiser le filtre" ${this._filtered() ? "" : "hidden"}>✕</button></div><div class="tabs">${tabs}</div><div id="lst">${this._cards(s)}</div>`;
+  }
+
+  _filtered() { return !!this.flt.trim() || this.freezer !== "all"; }
+
+  _cards(s) {
     const byExp = (a, b) => a.expires_on.localeCompare(b.expires_on);
+    // filtre : tous les mots doivent figurer (à une faute de frappe près) dans nom, marque, catégorie, congélateur ou tiroir (sans accents ni casse)
+    const toks = norm(this.flt).split(/\s+/).filter(Boolean);
+    const fzName = Object.fromEntries(s.freezers.map((f) => [f.id, f.name])), locName = Object.fromEntries(s.locations.map((l) => [l.id, l.name]));
+    const match = (i) => { const h = norm([i.name, i.brand, CAT_LABELS[i.category], fzName[i.freezer_id], locName[i.location_id]].join(" ")); return toks.every((t) => fuzzy(t, h)); };
     const cards = s.freezers.filter((f) => this.freezer === "all" || f.id === this.freezer).map((f) => {
-      const items = s.items.filter((i) => i.freezer_id === f.id);
+      const items = s.items.filter((i) => i.freezer_id === f.id && match(i));
+      if (toks.length && !items.length) return "";
       const urgent = items.filter((i) => days(i.expires_on, s.today) <= s.threshold_days).length;
       const groups = [...s.locations.filter((l) => l.freezer_id === f.id), { id: "", name: "Sans tiroir" }]
         .map((g) => ({ id: f.id + ":" + g.id, name: g.name, items: items.filter((i) => (i.location_id || "") === g.id).sort(byExp) }))
         .filter((g) => g.items.length);
       const drawers = groups.map((g) => {
-        const shut = this.closed.has(g.id);
+        const shut = this.closed.has(g.id) && !toks.length; // un filtre actif déplie tout
         return `<button class="dr ${shut ? "shut" : ""}" data-a="tgl" data-id="${g.id}" aria-expanded="${!shut}"><span class="arr">▾</span><span style="flex:1">${esc(g.name)}</span><span class="cnt">${g.items.length}</span></button>${shut ? "" : g.items.map((i) => this._row(i, s)).join("")}`;
       }).join("");
       return `<section class="fz"><div class="fzh"><div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="s">${items.length} produit${items.length > 1 ? "s" : ""}</div></div>${urgent ? `<span class="chip soon">${urgent} à consommer</span>` : ""}</div>${drawers || '<div class="empty">Vide.</div>'}</section>`;
     }).join("");
-    return `<div class="tabs">${tabs}</div>${s.items.length ? cards : '<div class="empty">Aucun produit.</div>'}`;
+    if (!s.items.length) return '<div class="empty">Aucun produit.</div>';
+    return cards.trim() ? cards : '<div class="empty">Aucun résultat.</div>';
   }
 
   _row(i, s) {
@@ -391,6 +422,8 @@ class FridgeManagerPanel extends HTMLElement {
     const s = this.state;
     const fzSel = $("#freezer");
     if (fzSel) fzSel.onchange = () => { this.draft = this._readDraft(); this.draft.freezer_id = fzSel.value; this.draft.location_id = ""; this._rendered = null; this._render(true); };
+    const flt = $("#flt");
+    if (flt) flt.oninput = () => { this.flt = flt.value; $("#fltreset").hidden = !this._filtered(); $("#lst").innerHTML = this._cards(this.state); this._bind(); }; // seul le bloc des cartes est refait : le focus reste dans le champ
     const q = $("#q");
     if (q) {
       q.onkeydown = (e) => { if (e.key === "Enter") { clearTimeout(this._deb); this._search(); } };
@@ -423,6 +456,7 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._consume(id);
         else if (a === "more") { const i = s.items.find((x) => x.id === id); if (i) await this._call("update_item", { item_id: id, qty: i.qty + 1 }); }
+        else if (a === "fltreset") { this.flt = ""; this.freezer = "all"; this._render(true); }
         else if (a === "favdel") {
           const f = s.favorites.find((x) => x.id === id);
           if (f && (await this._call("remove_favorite", { favorite_id: id }))) {
