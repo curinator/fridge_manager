@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+import threading
 import unicodedata
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator
@@ -119,6 +120,7 @@ def build_from_lines(lines: Iterable[str], db_path: str, progress: Callable[[str
         raise
     con.close()
     os.replace(tmp, db_path)
+    _close_shared()  # libère l'ancien inode (~300 Mo) ; la prochaine recherche rouvre la nouvelle base
     return count
 
 
@@ -158,24 +160,49 @@ def build_db(db_path: str, url: str = CSV_URL, progress: Callable[[str, float | 
     return build_from_lines(_download_lines(url, counter), db_path, cb)
 
 
+# Connexion lecture seule partagée : rouvrir à chaque frappe perd le cache de pages (~1 s sur volume lent contre ~10 ms à chaud).
+# check_same_thread=False : l'executor HA change de thread ; _lock sérialise ouverture, requête et fermeture.
+_lock = threading.Lock()
+_conn: tuple[sqlite3.Connection, str, int] | None = None  # (connexion, chemin, inode)
+
+
+def _close_shared() -> None:
+    global _conn
+    with _lock:
+        if _conn:
+            _conn[0].close()
+            _conn = None
+
+
+def _query(db_path: str, sql: str, params: tuple) -> list[tuple]:
+    global _conn
+    with _lock:
+        ino = os.stat(db_path).st_ino  # change après os.replace : sinon la connexion lirait l'ancien fichier
+        if _conn and _conn[1:] != (db_path, ino):
+            _conn[0].close()
+            _conn = None
+        if not _conn:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
+            con.execute("pragma cache_size=-32768")
+            _conn = (con, db_path, ino)
+        return _conn[0].execute(sql, params).fetchall()
+
+
 def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
     tokens = [t for t in re.findall(r"\w+", query.lower()) if len(t) >= 2][:6]  # 1 caractère = scan de toute la base (~600 ms)
     if not tokens or not os.path.exists(db_path):
         return []
     match = " ".join(f'"{t}"*' for t in tokens)  # tokens alphanumériques uniquement : pas d'injection FTS
     cap = max(1, min(limit, 50))
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    try:
-        # tri sur la table étroite rk (popularité, fiche complète), puis lecture de p pour les seuls candidats.
-        # shortcut: pas de tri bm25 (`rank`) : il coûte 4 s sur disque lent (volume Docker macOS) contre ~1 s ici ; à rétablir si la pertinence pèse plus que la popularité.
-        rows = con.execute(
-            "select p.code, p.name, p.brand, p.qty, p.cat, p.img, p.generic, p.scans, p.stores from "
-            "(select s.rowid as rid, rk.score as sc from s join rk on rk.rowid = s.rowid where s match ? "
-            "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
-            (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
-        ).fetchall()
-    finally:
-        con.close()
+    # tri sur la table étroite rk (popularité, fiche complète), puis lecture de p pour les seuls candidats.
+    # shortcut: pas de tri bm25 (`rank`) : il coûte 4 s sur disque lent (volume Docker macOS) contre ~1 s ici ; à rétablir si la pertinence pèse plus que la popularité.
+    rows = _query(
+        db_path,
+        "select p.code, p.name, p.brand, p.qty, p.cat, p.img, p.generic, p.scans, p.stores from "
+        "(select s.rowid as rid, rk.score as sc from s join rk on rk.rowid = s.rowid where s match ? "
+        "order by rk.score desc limit ?) t join p on p.rowid = t.rid order by t.sc desc",
+        (match, cap * 20),  # sur-échantillonnage : les doublons sont regroupés ci-dessous
+    )
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for c, n, b, q, t, i, g, _scans, st in rows:
         brand = b.split(",")[0].strip()

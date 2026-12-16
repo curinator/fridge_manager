@@ -34,6 +34,7 @@ class OffDbTest(unittest.TestCase):
         self.count = offdb.build_from_lines(tsv(*ROWS), self.db)
 
     def tearDown(self):
+        offdb._close_shared()
         self.dir.cleanup()
 
     def test_filter_and_dedup(self):
@@ -48,6 +49,12 @@ class OffDbTest(unittest.TestCase):
 
     def test_search_brand_and_multi_token(self):
         self.assertEqual(len(offdb.search(self.db, "dinde marque")), 1)
+
+    def test_search_after_rebuild_sees_new_data(self):
+        self.assertTrue(offdb.search(self.db, "épinards"))  # ouvre la connexion partagée
+        offdb.build_from_lines(tsv(["9", "Yaourt nature", "Danone", "4x125g", "en:dairies", "en:france", "http://i/9.jpg", "", "50", "", ""]), self.db)
+        self.assertEqual(offdb.search(self.db, "épinards"), [])
+        self.assertEqual([r["name"] for r in offdb.search(self.db, "yaourt")], ["Yaourt nature"])
 
     def test_category_mapping(self):
         self.assertEqual(offdb.search(self.db, "cordon")[0]["category"], "volaille")

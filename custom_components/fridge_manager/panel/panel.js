@@ -442,7 +442,7 @@ class FridgeManagerPanel extends HTMLElement {
       q.oninput = () => {
         $("#qreset").hidden = !q.value && !this.results;
         clearTimeout(this._deb);
-        this._deb = setTimeout(() => this._suggest(q.value), 250);
+        this._deb = setTimeout(() => this._suggest(q.value), 150);
       };
     }
     this.shadowRoot.querySelectorAll("[data-sh]").forEach((el) => {
@@ -571,9 +571,13 @@ class FridgeManagerPanel extends HTMLElement {
   async _suggest(query) {
     let off = [];
     if (query.trim().length >= 2) {
-      const box0 = this.shadowRoot.querySelector("#res");
-      if (box0) box0.innerHTML = '<div class="s">Recherche…</div>';
+      // indicateur seulement si la réponse tarde (sinon la liste clignote à chaque frappe)
+      const slow = setTimeout(() => {
+        const box0 = this.shadowRoot.querySelector("#res");
+        if (box0 && this.shadowRoot.querySelector("#q")?.value === query) box0.innerHTML = '<div class="s">Recherche…</div>';
+      }, 300);
       try { off = await this._hass.callWS({ type: "fridge_manager/search", query }); } catch (e) { off = []; }
+      clearTimeout(slow);
       if (this.shadowRoot.querySelector("#q")?.value !== query) return; // réponse périmée
     }
     const res = this._combine(query, off);
