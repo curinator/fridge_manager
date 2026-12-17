@@ -18,6 +18,14 @@ const CAT_ICONS = { viande: "🥩", volaille: "🍗", poisson: "🐟", legumes: 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
 const frDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+// Icône d'unité (texte libre côté données) : correspondance sur le mot sans accent ni pluriel, repli neutre
+const UNIT_ICONS = {
+  unite: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  paquet: '<path d="M7 3h10l-1 4 1.5 13h-12L8 7 7 3zM7.5 7h9"/>',
+  portion: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>',
+  bac: '<path d="M3 9h18l-2 11H5L3 9zM7 9V5h10v4"/>',
+};
+const unitIcon = (u) => svg(UNIT_ICONS[String(u || "unité").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/s$/, "")] || '<rect x="5" y="5" width="14" height="14" rx="4"/>', 16);
 const norm = (x) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // distance d'édition avec transposition (une inversion de deux lettres compte pour 1)
 const dist = (a, b) => {
@@ -76,7 +84,7 @@ button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align
 .chip{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
 .qty{display:flex;align-items:stretch;flex:none;border-radius:10px;overflow:hidden;background:var(--secondary-background-color)}
 .qty .q{width:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
-.qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
+.qty .q .ki{color:var(--secondary-text-color);margin-bottom:2px}.qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
 .qty button{width:48px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
 .qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard .qb{flex:none;display:flex;flex-direction:column;gap:8px}.qcard button{min-height:48px;padding:0 20px;font-size:16px;font-weight:600}
 .big{font-size:48px;font-weight:700;line-height:1}
@@ -219,7 +227,7 @@ class FridgeManagerPanel extends HTMLElement {
     const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${CAT_ICONS[i.category] || CAT_ICONS.autre}</span>`;
     const meta = [i.brand, CAT_LABELS[i.category], i.thawed ? "Décongelé" : ""].filter(Boolean).join(" · ");
     return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
-      <div class="qty"><div class="q"><b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
+      <div class="qty"><div class="q">${unitIcon(i.unit)}<b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
   }
 
   _detail(s) {
