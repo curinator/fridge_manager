@@ -11,7 +11,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_THRESHOLD_DAYS, DEFAULT_THRESHOLD_DAYS, DOMAIN, SIGNAL_UPDATED
-from .inventory import DEFAULT_DURATIONS
+from .inventory import DEFAULT_DURATIONS, DEFAULT_DURATIONS_FRIDGE, FRIDGE_THRESHOLD_DAYS
 from .store import Manager
 
 
@@ -23,6 +23,9 @@ def _payload(hass: HomeAssistant, manager: Manager) -> dict[str, Any]:
         **{k: v for k, v in inv.data.items() if k != "history"},  # le journal a sa propre commande
         "durations": {c: inv.duration(c) for c in DEFAULT_DURATIONS},  # durées effectives
         "default_durations": DEFAULT_DURATIONS,
+        "durations_fridge": {c: inv.duration(c, "fridge") for c in DEFAULT_DURATIONS},
+        "default_durations_fridge": DEFAULT_DURATIONS_FRIDGE,
+        "fridge_threshold_days": FRIDGE_THRESHOLD_DAYS,
         "threshold_days": threshold,
         "off": manager.off,
         "today": dt_util.now().date().isoformat(),

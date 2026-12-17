@@ -1,6 +1,6 @@
 # Fridge Manager
 
-Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congélateurs. Licence MIT (`LICENSE`) ; les données Open Food Facts restent sous ODbL et la table Ciqual sous CC BY 4.0 (voir plus bas).
+Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congélateurs et réfrigérateurs (un « appareil » = l'un ou l'autre ; les clés et services internes gardent le mot `freezer`). Licence MIT (`LICENSE`) ; les données Open Food Facts restent sous ODbL et la table Ciqual sous CC BY 4.0 (voir plus bas).
 
 - Version 0.1.0. HA 2024.12 minimum (`hacs.json`).
 - À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
@@ -9,12 +9,19 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 - HACS (dépôt personnalisé) ou copie de `custom_components/fridge_manager/` dans `/config/custom_components/`.
 - Redémarrer HA Core, puis Paramètres > Appareils et services > Ajouter.
-- Option : seuil « bientôt périmé » en jours (relu à chaque calcul, sans rechargement de l'intégration).
+- Option : seuil « bientôt périmé » en jours pour les congélateurs (relu à chaque calcul, sans rechargement de l'intégration). Les réfrigérateurs ont un seuil fixe de 2 jours.
 
 ## Modèle
 
-- Congélateurs, tiroirs (par congélateur), produits : `qty` entier, `unit` texte libre (« unité » par défaut : paquet, portion…), `expires_on` figée à l'ajout.
-- Durée par catégorie (jours) : catégories fixes, seule la durée est modifiable. Modifier une durée ne recalcule pas les produits existants.
+- Appareils (`kind` : `freezer` ou `fridge`, `freezer` par défaut si absent), emplacements (par appareil : « tiroirs » au congélateur, « étagères » au frigo, clé `locations`), produits : `qty` entier, `unit` texte libre (« unité » par défaut : paquet, portion…), `expires_on` figée à l'ajout.
+- Durée par catégorie (jours) : catégories fixes (communes aux deux types), seule la durée est modifiable, séparément par type (`durations` congélateur, `durations_fridge` frigo). Modifier une durée ne recalcule pas les produits existants.
+  - Défauts frigo (jours) : viande 3, volaille 2, poisson 1, légumes 7, fruits 7, plats cuisinés 3, pain 5, produits laitiers 7, glaces 1, autre 3. Indicatifs, non sourcés : la date de l'emballage (`expires_on`) prime.
+- Changement d'appareil d'un produit (`move_item`, `remove_freezer`, `remove_location` avec destination) :
+  - congélateur → frigo : `expires_on = min(date actuelle, aujourd'hui + 2 j)` (décongélation) ;
+  - frigo → congélateur : `frozen_on = aujourd'hui`, `expires_on` = aujourd'hui + durée congélateur de la catégorie ;
+  - même type : dates inchangées. « Aujourd'hui » est la date locale de HA.
+- Le type d'un appareil ne peut changer que s'il est vide.
+- Fusion : deux lignes identiques (nom, marque, catégorie, unité, appareil, emplacement, `frozen_on`, `expires_on`) sont fusionnées, quantités additionnées, à l'ajout, au déplacement (y compris par suppression d'un appareil ou emplacement), à l'annulation d'une consommation, et au chargement pour les doublons existants. La ligne conservée est celle déjà présente (au chargement : la dernière du doublon) ; le journal pointe vers elle. La modification d'un produit (`update_item`) ne fusionne pas : une ligne devenue identique est fusionnée à son prochain déplacement ou au prochain chargement.
 - Un premier congélateur « Congélateur » est créé si l'inventaire est vide.
 - Stockage : `.storage/fridge_manager.inventory`. Si le fichier est corrompu, HA le renomme en `.corrupt.<date>` (récupérable à la main) et l'intégration repart d'un inventaire vide : prévoir des sauvegardes HA.
 
@@ -22,9 +29,10 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 Écriture uniquement par services (`fridge_manager.*`).
 
-- Produits : `add_item`, `update_item`, `consume_item`, `undo_consume`, `remove_item`, `move_item`.
-- Congélateurs et tiroirs : `add/update/remove_freezer`, `add/update/remove_location`, `reorder_freezers(ids)`, `reorder_locations(freezer_id, ids)` (liste complète exigée).
-- Réglages : `set_category_duration`, `add/remove_favorite`, `refresh_off_db`.
+- Produits : `add_item`, `update_item`, `consume_item`, `undo_consume`, `remove_item`, `move_item(item_id, freezer_id, location_id?, qty?)`.
+- Appareils et emplacements : `add_freezer(name, kind?)`, `update_freezer(freezer_id, name?, kind?)` (au moins un des deux), `remove_freezer`, `add/update/remove_location`, `reorder_freezers(ids)`, `reorder_locations(freezer_id, ids)` (liste complète exigée).
+- Réglages : `set_category_duration(category, days, kind?)`, `add/remove_favorite`, `refresh_off_db`.
+- `move_item` avec `qty` inférieure à la quantité sépare la ligne : `qty` unités passent dans une nouvelle ligne (mêmes champs, nouvel id, règles de changement d'appareil ci-dessus), le reste ne bouge pas. Refusé si `qty` dépasse la quantité ou si la destination est l'emplacement actuel. Le service renvoie `{id}` de la ligne déplacée. Le déplacement n'est pas journalisé et pas annulable.
 - Réponses de service : `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` ; `consume_item` renvoie `{remaining, event_id}`.
 - `add_favorite` ne crée pas de doublon (même nom et même marque, casse ignorée) : il renvoie l'id du favori existant.
 - `remove_freezer` est refusé s'il reste des produits sans `move_to_freezer_id` (`move_to_location_id` optionnel). `remove_location` accepte les mêmes champs ; sans eux, ses produits passent « sans tiroir ». Le dernier congélateur est insuppressible.
@@ -63,21 +71,23 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 ## Panneau
 
-Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`).
+Entrée « Appareils » dans la barre latérale (`/fridge-manager`), JS natif sans build (`panel/panel.js`).
 
-- **Liste** : groupée par congélateur puis tiroir (tiroirs repliables, tri par date d'expiration). Bouton flottant ＋ : ajouter un produit. Bouton ⏱ : historique. Mode étroit : bouton ☰ pour rouvrir le menu HA.
-- **Filtre** : tous les mots doivent figurer dans le nom, la marque, la catégorie, le congélateur ou le tiroir ; sans accents ni casse.
+- **Liste** : groupée par appareil puis emplacement (repliables, tri par date d'expiration). Bouton flottant ＋ : ajouter un produit. Bouton ⏱ : historique. Mode étroit : bouton ☰ pour rouvrir le menu HA.
+- **Filtre** : tous les mots doivent figurer dans le nom, la marque, la catégorie, l'appareil ou l'emplacement ; sans accents ni casse.
   - Tolérant aux fautes : 1 faute dès 4 lettres, 2 dès 7, inversion de deux lettres comprise, comparées au début de chaque mot.
   - Un filtre actif déplie tous les tiroirs. Le ✕ (visible dès qu'un filtre ou un onglet de congélateur est actif) remet tout à zéro.
-- **Détail** : consommer −1, ajouter +1 (journalisé en `adjusted`), modifier, dupliquer, supprimer, étoile ★ (jaune si favori) pour ajouter ou retirer des favoris.
+- **Détail** : consommer −1, ajouter +1 (journalisé en `adjusted`), modifier, dupliquer, déplacer (écran : quantité à déplacer, appareil, emplacement ; note sur la décongélation ou la congélation), supprimer, étoile ★ (jaune si favori) pour ajouter ou retirer des favoris.
   - Annulation par toast (5 s) pour : favoris, suppression d'un produit (recrée le produit sous un nouvel id), consommation, renommage, durée enregistrée.
   - Plusieurs consommations rapprochées partagent un seul toast.
 - **Ajout** : recherche OFF avec autocomplétion (250 ms après la dernière frappe, ≥ 2 caractères) ; le ✕ à côté du champ efface la recherche et les résultats.
   - Le champ Nom propose les favoris puis Ciqual (pas OFF), même délai. Le bouton « Retirer l'image » (formulaire d'ajout, de modification et de duplication) supprime l'image d'une suggestion erronée ; en modification, l'image du produit est effacée à l'enregistrement.
   - Les favoris correspondants (même tolérance que le filtre, 5 au plus) passent en premier, marqués ★, et masquent les doublons OFF.
   - Le champ « Nom » propose aussi les favoris dès la première lettre (ajout seulement, pas à la modification) ; un ✕ ou Échap masque ces suggestions.
-- **Paramètres** (⚙) : base OFF ; un écran par congélateur (nom et tiroirs enregistrés à la sortie du champ, ordre par ↑↓, création avec N tiroirs « Tiroir 1…N ») ; écran des durées (pastille « Modifiée », retour au défaut) ; écran des favoris (vignette, suppression ✕ avec toast « Annuler » qui recrée le favori, pas de renommage).
-- **Suppression d'un tiroir ou congélateur non vide** : feuille de choix, produits « sans tiroir » (par défaut pour un tiroir) ou déplacés vers un autre tiroir ou congélateur.
+- **Paramètres** (⚙) : base OFF ; un écran par appareil (nom, type modifiable si vide, emplacements enregistrés à la sortie du champ, ordre par ↑↓) ; création d'un appareil : type, nom, N emplacements « Tiroir 1…N » ou « Étagère 1…N » ; écran des durées (deux sections, congélateur et réfrigérateur ; pastille « Modifiée », retour au défaut) ; écran des favoris (vignette, suppression ✕ avec toast « Annuler » qui recrée le favori, pas de renommage).
+- **Suppression d'un emplacement ou appareil non vide** : feuille de choix, produits « sans tiroir/étagère » (par défaut pour un emplacement) ou déplacés vers un autre emplacement ou appareil ; un avertissement signale le recalcul des dates quand le type change.
+- **Validation d'une action** : ajouter, modifier ou déplacer un produit ramène à la page principale et affiche un toast de confirmation de 5 s (sans bouton « Annuler » : ces actions n'ont pas d'annulation). Le retour revient au premier écran de l'historique du panneau.
+- **Libellés par type** : « Tiroir » / « Congelé le » au congélateur, « Étagère » / « Rangé le » au frigo ; le seuil « à consommer » et les durées affichées dans le formulaire suivent le type de l'appareil choisi.
 - **Navigation** : chaque changement d'écran ajoute une entrée à l'historique du navigateur ; ← et le retour système reviennent à l'écran précédent. Le brouillon d'un formulaire est abandonné au retour, sans confirmation.
 - **Rendu** : un envoi du serveur ne redessine pas l'écran tant qu'un champ a le focus.
 - Testé seulement dans un viewport simulé de 390 px (iframe) sur un navigateur de bureau, pas dans l'app Companion.
@@ -93,7 +103,7 @@ Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS nati
 ## Capteurs
 
 - `Produits`, `Bientôt périmés`, `Périmés` : comptent des produits (lignes), pas des quantités. `Bientôt périmés` exclut les périmés.
-- L'attribut `freezers` de `Produits` donne les compteurs et les ids par congélateur.
+- L'attribut `freezers` de `Produits` donne les compteurs, le `kind` et les ids par appareil. `Bientôt périmés` utilise 2 jours pour les frigos.
 - Rafraîchis à minuit (heure HA).
 
 ## Développement

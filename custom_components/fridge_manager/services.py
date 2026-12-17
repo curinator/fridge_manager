@@ -12,10 +12,11 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .inventory import DEFAULT_CATEGORY, DEFAULT_DURATIONS, Inventory, InventoryError
+from .inventory import DEFAULT_CATEGORY, DEFAULT_DURATIONS, KINDS, Inventory, InventoryError
 
 _ID = cv.string
 _CATEGORY = vol.In(list(DEFAULT_DURATIONS))
+_KIND = vol.In(list(KINDS))
 _QTY = vol.All(vol.Coerce(int), vol.Range(min=1))
 
 # nom -> (schéma, fonction(inventory, data) -> dict|None ; un dict est renvoyé comme réponse du service)
@@ -38,8 +39,9 @@ def _consume(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
     return {"remaining": remaining, "event_id": event_id}
 
 
-def _move_item(inv: Inventory, d: dict[str, Any]) -> None:
-    inv.move_item(d["item_id"], d["freezer_id"], d.get("location_id"))
+def _move_item(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
+    # date locale HA, pas celle du serveur ; l'id est celui de la ligne déplacée (nouveau si la ligne a été séparée)
+    return {"id": inv.move_item(d["item_id"], d["freezer_id"], d.get("location_id"), today=dt_util.now().date(), qty=d.get("qty"))}
 
 
 SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
@@ -84,17 +86,20 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
     "undo_consume": (vol.Schema({vol.Required("event_id"): _ID}), lambda inv, d: inv.undo_consume(d["event_id"])),
     "remove_item": (vol.Schema({vol.Required("item_id"): _ID}), lambda inv, d: inv.remove_item(d["item_id"])),
     "move_item": (
-        vol.Schema({vol.Required("item_id"): _ID, vol.Required("freezer_id"): _ID, vol.Optional("location_id"): _ID}),
+        vol.Schema({vol.Required("item_id"): _ID, vol.Required("freezer_id"): _ID, vol.Optional("location_id"): _ID, vol.Optional("qty"): _QTY}),
         _move_item,
     ),
-    "add_freezer": (vol.Schema({vol.Required("name"): cv.string}), lambda inv, d: {"id": inv.add_freezer(d["name"])}),
+    "add_freezer": (
+        vol.Schema({vol.Required("name"): cv.string, vol.Optional("kind"): _KIND}),
+        lambda inv, d: {"id": inv.add_freezer(**d)},
+    ),
     "update_freezer": (
-        vol.Schema({vol.Required("freezer_id"): _ID, vol.Required("name"): cv.string}),
-        lambda inv, d: inv.update_freezer(d["freezer_id"], d["name"]),
+        vol.Schema({vol.Required("freezer_id"): _ID, vol.Optional("name"): cv.string, vol.Optional("kind"): _KIND}),
+        lambda inv, d: inv.update_freezer(**d),
     ),
     "remove_freezer": (
         vol.Schema({vol.Required("freezer_id"): _ID, vol.Optional("move_to_freezer_id"): _ID, vol.Optional("move_to_location_id"): _ID}),
-        lambda inv, d: inv.remove_freezer(**d),
+        lambda inv, d: inv.remove_freezer(**d, today=dt_util.now().date()),
     ),
     "reorder_freezers": (vol.Schema({vol.Required("ids"): [_ID]}), lambda inv, d: inv.reorder_freezers(d["ids"])),
     "reorder_locations": (
@@ -111,11 +116,11 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
     ),
     "remove_location": (
         vol.Schema({vol.Required("location_id"): _ID, vol.Optional("move_to_freezer_id"): _ID, vol.Optional("move_to_location_id"): _ID}),
-        lambda inv, d: inv.remove_location(**d),
+        lambda inv, d: inv.remove_location(**d, today=dt_util.now().date()),
     ),
     "set_category_duration": (
-        vol.Schema({vol.Required("category"): _CATEGORY, vol.Required("days"): vol.Coerce(int)}),
-        lambda inv, d: inv.set_category_duration(d["category"], d["days"]),
+        vol.Schema({vol.Required("category"): _CATEGORY, vol.Required("days"): vol.Coerce(int), vol.Optional("kind"): _KIND}),
+        lambda inv, d: inv.set_category_duration(**d),
     ),
     "add_favorite": (
         vol.Schema(

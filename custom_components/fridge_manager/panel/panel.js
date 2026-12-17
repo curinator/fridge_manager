@@ -3,6 +3,14 @@ const CAT_LABELS = {
   viande: "Viande", volaille: "Volaille", poisson: "Poisson", legumes: "Légumes", fruits: "Fruits",
   plats_cuisines: "Plats cuisinés", pain: "Pain", produits_laitiers: "Produits laitiers", glaces: "Glaces", autre: "Autre",
 };
+// Vocabulaire par type d'appareil (les clés internes restent « freezer »)
+const KINDS = {
+  freezer: { name: "congélateur", Name: "Congélateur", loc: "tiroir", Loc: "Tiroir", theLoc: "le tiroir", thisLoc: "ce tiroir", newLoc: "Nouveau tiroir", addLoc: "Ajouter le tiroir", stored: "Congelé le" },
+  fridge: { name: "réfrigérateur", Name: "Réfrigérateur", loc: "étagère", Loc: "Étagère", theLoc: "l'étagère", thisLoc: "cette étagère", newLoc: "Nouvelle étagère", addLoc: "Ajouter l'étagère", stored: "Rangé le" },
+};
+const kindOf = (s, fid) => (s.freezers.find((f) => f.id === fid)?.kind === "fridge" ? "fridge" : "freezer");
+const K = (s, fid) => KINDS[kindOf(s, fid)];
+const thr = (s, fid) => (kindOf(s, fid) === "fridge" ? s.fridge_threshold_days : s.threshold_days);
 const CAT_ICONS = { viande: "🥩", volaille: "🍗", poisson: "🐟", legumes: "🥦", fruits: "🍎", plats_cuisines: "🍲", pain: "🍞", produits_laitiers: "🧀", glaces: "🍦", autre: "📦" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
@@ -92,7 +100,7 @@ class FridgeManagerPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.state = null; this.view = "list"; this.freezer = "all"; this.flt = ""; this.err = ""; this.draft = {}; this.results = null; this.nameSug = [];
-    this.closed = new Set(); this.toast = null; this.detailId = null; this.fzId = null; this.sheet = null; this.nf = { name: "", cnt: 3 };
+    this.closed = new Set(); this.toast = null; this.detailId = null; this.fzId = null; this.sheet = null; this.nf = { name: "", cnt: 3, kind: "freezer" };
     this._unsub = null;
     // ripple sur tous les boutons (délégation : les boutons sont recréés à chaque rendu)
     this.shadowRoot.addEventListener("pointerdown", (e) => {
@@ -149,7 +157,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (!s) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><main class="empty">Chargement…</main>`; return; }
     if (!force && this.shadowRoot.activeElement?.matches("input,select")) return; // ne pas écraser la saisie en cours
     if ((this.view === "add" || this.view === "newfz") && !force && this._rendered === this.view) return; // ne pas écraser la saisie en cours
-    if (this.view === "detail" && !s.items.some((x) => x.id === this.detailId)) { this.view = "list"; this._guard = true; } // produit supprimé ou vidé
+    if ((this.view === "detail" || this.view === "move") && !s.items.some((x) => x.id === this.detailId)) { this.view = "list"; this._guard = true; } // produit supprimé ou vidé
     if (this.view === "freezer" && !s.freezers.some((f) => f.id === this.fzId)) { this.view = "manage"; this._guard = true; } // congélateur supprimé
     // navigation : chaque changement d'écran crée une entrée d'historique, le retour système/navigateur revient à l'écran précédent
     if (this._navView === undefined) { history.replaceState({ ...history.state, fm: { view: this.view, i: 0 } }, ""); this._navView = this.view; this._depth = 0; }
@@ -161,8 +169,8 @@ class FridgeManagerPanel extends HTMLElement {
     }
     this._guard = false;
     this._rendered = this.view;
-    const fzTitle = s.freezers.find((f) => f.id === this.fzId)?.name || "Congélateur";
-    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Congélateurs", history: "Historique", detail: "Détail du produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouveau congélateur", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
+    const fzTitle = s.freezers.find((f) => f.id === this.fzId)?.name || "Appareil";
+    const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Appareils", history: "Historique", detail: "Détail du produit", move: "Déplacer le produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouvel appareil", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
     const back = this.view !== "list" ? `<button data-a="back">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
     const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage" aria-label="Paramètres">⚙</button>` : "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${esc(title)}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
@@ -186,8 +194,8 @@ class FridgeManagerPanel extends HTMLElement {
     const cards = s.freezers.filter((f) => this.freezer === "all" || f.id === this.freezer).map((f) => {
       const items = s.items.filter((i) => i.freezer_id === f.id && match(i));
       if (toks.length && !items.length) return "";
-      const urgent = items.filter((i) => days(i.expires_on, s.today) <= s.threshold_days).length;
-      const groups = [...s.locations.filter((l) => l.freezer_id === f.id), { id: "", name: "Sans tiroir" }]
+      const urgent = items.filter((i) => days(i.expires_on, s.today) <= thr(s, f.id)).length;
+      const groups = [...s.locations.filter((l) => l.freezer_id === f.id), { id: "", name: `Sans ${K(s, f.id).loc}` }]
         .map((g) => ({ id: f.id + ":" + g.id, name: g.name, items: items.filter((i) => (i.location_id || "") === g.id).sort(byExp) }))
         .filter((g) => g.items.length);
       const drawers = groups.map((g) => {
@@ -202,7 +210,7 @@ class FridgeManagerPanel extends HTMLElement {
 
   _row(i, s) {
     const d = days(i.expires_on, s.today);
-    const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
+    const cls = d < 0 ? "over" : d <= thr(s, i.freezer_id) ? "soon" : "exp";
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
     const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${CAT_ICONS[i.category] || CAT_ICONS.autre}</span>`;
     const meta = [i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · ");
@@ -213,7 +221,7 @@ class FridgeManagerPanel extends HTMLElement {
   _detail(s) {
     const i = s.items.find((x) => x.id === this.detailId);
     const d = days(i.expires_on, s.today);
-    const cls = d < 0 ? "over" : d <= s.threshold_days ? "soon" : "exp";
+    const cls = d < 0 ? "over" : d <= thr(s, i.freezer_id) ? "soon" : "exp";
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
     const name = (list, id) => list.find((x) => x.id === id)?.name ?? "—";
     const kv = (k, v) => `<div class="kv"><span class="s">${k}</span><span>${v}</span></div>`;
@@ -221,8 +229,29 @@ class FridgeManagerPanel extends HTMLElement {
     return `${this._photo(i.image)}<div class="row" style="align-items:flex-start"><div style="min-width:0"><h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div></div>
       <button class="star ${fav ? "on" : ""}" data-a="favtoggle" data-id="${i.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}">${fav ? "★" : "☆"}</button></div>
       <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button class="sec" data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
-      <div class="card" style="padding:0">${kv("Congélateur", esc(name(s.freezers, i.freezer_id)))}${kv("Tiroir", esc(name(s.locations, i.location_id)))}${kv("Congelé le", frDate(i.frozen_on))}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
-      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
+      <div class="card" style="padding:0">${kv("Appareil", esc(name(s.freezers, i.freezer_id)))}${kv(K(s, i.freezer_id).Loc, esc(name(s.locations, i.location_id)))}${kv(K(s, i.freezer_id).stored, frDate(i.frozen_on))}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
+      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="mvopen" data-id="${i.id}">Déplacer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
+  }
+
+  // Déplacer tout ou partie d'un produit (qty < quantité : la ligne est séparée côté serveur)
+  _move(s) {
+    const i = s.items.find((x) => x.id === this.detailId), m = this.mv ?? { freezer_id: i.freezer_id, location_id: "", qty: i.qty }; // this.mv absent après un retour arrière du navigateur
+    const fz = m.freezer_id, K1 = K(s, fz);
+    const fzOpts = s.freezers.map((f) => `<option value="${f.id}" ${f.id === fz ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+    const locOpts = `<option value="">—</option>` + s.locations.filter((l) => l.freezer_id === fz).map((l) => `<option value="${l.id}" ${l.id === m.location_id ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+    const from = kindOf(s, i.freezer_id), to = kindOf(s, fz);
+    const note = from === to ? "" : to === "fridge" ? "Décongélation : l'expiration est ramenée à 2 jours au plus." : "Congélation : la date de congélation repart d'aujourd'hui, avec la durée du congélateur.";
+    const rest = m.qty < i.qty ? `${i.qty - m.qty} ${esc(unitOf(i))} restent à leur place.` : "";
+    return `<h2 style="font-size:20px;margin:4px 0">${esc(i.name)}</h2><div class="s">${i.qty} ${esc(unitOf(i))} · ${esc(s.freezers.find((f) => f.id === i.freezer_id)?.name ?? "")}</div>
+      <label for="mvqty">Quantité à déplacer</label><div class="step"><button type="button" class="sec" data-a="mvminus" aria-label="Retirer 1">−</button><input id="mvqty" type="number" min="1" max="${i.qty}" value="${m.qty}"><button type="button" class="sec" data-a="mvplus" aria-label="Ajouter 1">+</button></div>
+      <div class="row frm"><div><label for="mvfz">Appareil</label><select id="mvfz">${fzOpts}</select></div><div><label for="mvloc">${K1.Loc}</label><select id="mvloc">${locOpts}</select></div></div>
+      ${rest || note ? `<p class="s">${[rest, note].filter(Boolean).join(" ")}</p>` : ""}
+      <div class="acts" style="margin-top:20px"><button data-a="mvdo">Déplacer</button><button class="sec" data-a="back">Annuler</button></div>`;
+  }
+  _clampMv(q) { const i = this.state.items.find((x) => x.id === this.detailId); return Math.max(1, Math.min(i.qty, q)); }
+  _readMv() {
+    const i = this.state.items.find((x) => x.id === this.detailId), v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
+    return { freezer_id: v("#mvfz"), location_id: v("#mvloc"), qty: Math.max(1, Math.min(i.qty, Math.trunc(Number(v("#mvqty"))) || 1)) };
   }
 
   _history(s) {
@@ -274,7 +303,7 @@ class FridgeManagerPanel extends HTMLElement {
   }
 
   _toast() {
-    return this.toast ? `<div class="toast" role="status"><span>${esc(this.toast.text)}</span><button data-a="undo">Annuler</button></div>` : "";
+    return this.toast ? `<div class="toast" role="status"><span>${esc(this.toast.text)}</span>${this.toast.undo ? '<button data-a="undo">Annuler</button>' : ""}</div>` : "";
   }
 
   _hideToast() {
@@ -282,11 +311,16 @@ class FridgeManagerPanel extends HTMLElement {
     this.shadowRoot.querySelector(".toast")?.remove(); // pas de re-rendu complet : ne pas écraser un formulaire en cours
   }
 
-  _notify(text, undo) {
+  _flash(text, undo) { // affiche le toast au prochain rendu (sans rendre tout de suite : sert avant un changement d'écran)
     this.toast = { text, undo };
     clearTimeout(this._tt); this._tt = setTimeout(() => this._hideToast(), 5000);
+  }
+  _notify(text, undo) {
+    this._flash(text, undo);
     this._rendered = null; this._render(true);
   }
+  // retour à la page principale : revient au premier écran de l'historique du panneau
+  _home() { if (this._depth > 0) history.go(-this._depth); else this._show("list"); }
 
   async _consume(id) {
     const it = this.state.items.find((x) => x.id === id);
@@ -312,10 +346,11 @@ class FridgeManagerPanel extends HTMLElement {
   _add(s) {
     const d = this.draft;
     const fz = d.freezer_id || (this.freezer !== "all" ? this.freezer : s.freezers[0].id);
+    const kz = K(s, fz), dz = kindOf(s, fz) === "fridge" ? s.durations_fridge : s.durations;
     const favs = s.favorites.map((f) => `<button class="sec" data-a="fav" data-id="${f.id}">${esc(f.name)}</button>`).join("");
     const fzOpts = s.freezers.map((f) => `<option value="${f.id}" ${f.id === fz ? "selected" : ""}>${esc(f.name)}</option>`).join("");
     const locOpts = `<option value="">—</option>` + s.locations.filter((l) => l.freezer_id === fz).map((l) => `<option value="${l.id}" ${l.id === d.location_id ? "selected" : ""}>${esc(l.name)}</option>`).join("");
-    const catOpts = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}" ${k === (d.category || "autre") ? "selected" : ""}>${v} (${s.durations[k]} j)</option>`).join("");
+    const catOpts = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}" ${k === (d.category || "autre") ? "selected" : ""}>${v} (${dz[k]} j)</option>`).join("");
     const today = new Date().toLocaleDateString("sv-SE");
     const off = s.off;
     const editing = !!d.edit_id;
@@ -328,9 +363,9 @@ class FridgeManagerPanel extends HTMLElement {
       <label for="category">Catégorie</label><select id="category">${catOpts}</select>
       <div class="row frm"><div><label for="qty">Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1">−</button><input id="qty" type="number" min="1" value="${d.qty || 1}"><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1">+</button></div></div><div style="flex:0 0 120px"><label for="unit">Unité</label><select id="unit">${unitOpts}</select></div></div>
       <h2 class="grp">Stockage</h2>
-      <div class="row frm"><div><label for="freezer">Congélateur</label><select id="freezer">${fzOpts}</select></div><div><label for="location">Tiroir</label><select id="location">${locOpts}</select></div></div>
+      <div class="row frm"><div><label for="freezer">Appareil</label><select id="freezer">${fzOpts}</select></div><div><label for="location">${kz.Loc}</label><select id="location">${locOpts}</select></div></div>
       <h2 class="grp">Dates</h2>
-      <div class="row frm"><div><label for="frozen">Congelé le</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label for="expires">Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
+      <div class="row frm"><div><label for="frozen">${kz.stored}</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label for="expires">Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
       ${editing ? "" : '<label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>'}
       <div class="acts" style="margin-top:20px"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" style="background:transparent" data-a="back">Annuler</button>' : ""}</div>`;
   }
@@ -342,11 +377,11 @@ class FridgeManagerPanel extends HTMLElement {
     const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
     const cards = s.freezers.map((f, k) => {
       const nl = s.locations.filter((l) => l.freezer_id === f.id).length, ni = s.items.filter((i) => i.freezer_id === f.id).length;
-      return `<div class="card fzc"><div class="go" data-a="fzopen" data-id="${f.id}"><div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${plural(nl, "tiroir")} · ${plural(ni, "produit")}</div></div><span class="s">›</span></div>
+      return `<div class="card fzc"><div class="go" data-a="fzopen" data-id="${f.id}"><div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${K(s, f.id).Name} · ${plural(nl, K(s, f.id).loc)} · ${plural(ni, "produit")}</div></div><span class="s">›</span></div>
         <div style="display:flex;flex-direction:column;gap:4px"><button class="ib sec" data-a="fzup" data-id="${f.id}" aria-label="Monter ${esc(f.name)}" ${k === 0 ? "disabled" : ""}>↑</button><button class="ib sec" data-a="fzdown" data-id="${f.id}" aria-label="Descendre ${esc(f.name)}" ${k === s.freezers.length - 1 ? "disabled" : ""}>↓</button></div></div>`;
     }).join("");
-    const nmod = Object.keys(s.durations).filter((c) => s.durations[c] !== s.default_durations[c]).length;
-    return `${offBlock}<h2>Congélateurs</h2>${cards}<p><button data-a="addfzpage" style="width:100%;min-height:48px">Ajouter un congélateur</button></p>
+    const nmod = Object.keys(s.durations).filter((c) => s.durations[c] !== s.default_durations[c]).length + Object.keys(s.durations_fridge).filter((c) => s.durations_fridge[c] !== s.default_durations_fridge[c]).length;
+    return `${offBlock}<h2>Appareils</h2>${cards}<p><button data-a="addfzpage" style="width:100%;min-height:48px">Ajouter un appareil</button></p>
       <h2>Conservation</h2><div class="card fzc"><div class="go" data-a="go" data-v="durations"><div style="flex:1"><div class="n">Durées de conservation</div><div class="s">${plural(Object.keys(s.durations).length, "catégorie")} · ${nmod} modifiée${nmod > 1 ? "s" : ""}</div></div><span class="s">›</span></div></div>
       <div class="card fzc"><div class="go" data-a="go" data-v="favorites"><div style="flex:1"><div class="n">Favoris</div><div class="s">${plural(s.favorites.length, "favori")}</div></div><span class="s">›</span></div></div>`;
   }
@@ -363,37 +398,42 @@ class FridgeManagerPanel extends HTMLElement {
   _freezer(s) {
     const f = s.freezers.find((x) => x.id === this.fzId);
     const locs = s.locations.filter((l) => l.freezer_id === f.id);
-    const ni = s.items.filter((i) => i.freezer_id === f.id).length;
+    const ni = s.items.filter((i) => i.freezer_id === f.id).length, K1 = K(s, f.id);
     const rows = locs.map((l, k) => {
       const n = s.items.filter((i) => i.location_id === l.id).length;
-      return `<div class="dw"><input data-ch="locname" data-id="${l.id}" value="${esc(l.name)}" aria-label="Nom du tiroir"><div class="r2"><span class="s">${n} produit${n > 1 ? "s" : ""}</span>
+      return `<div class="dw"><input data-ch="locname" data-id="${l.id}" value="${esc(l.name)}" aria-label="Nom (${K1.loc})"><div class="r2"><span class="s">${n} produit${n > 1 ? "s" : ""}</span>
         <button class="ib sec" data-a="locup" data-id="${l.id}" aria-label="Monter ${esc(l.name)}" ${k === 0 ? "disabled" : ""}>↑</button><button class="ib sec" data-a="locdown" data-id="${l.id}" aria-label="Descendre ${esc(l.name)}" ${k === locs.length - 1 ? "disabled" : ""}>↓</button>
         <button class="ib danger" data-a="locdel" data-id="${l.id}" aria-label="Supprimer ${esc(l.name)}">✕</button></div></div>`;
     }).join("");
-    return `<label>Nom du congélateur</label><input data-ch="fzname" data-id="${f.id}" value="${esc(f.name)}">
-      <div class="s" style="margin-top:6px">Enregistré automatiquement · ${locs.length} tiroir${locs.length > 1 ? "s" : ""} · ${ni} produit${ni > 1 ? "s" : ""}</div>
-      <h2>Tiroirs</h2><div class="card" style="padding:0;overflow:hidden">${rows}<div class="dw"><div class="row"><input data-newloc="${f.id}" placeholder="Nouveau tiroir" aria-label="Nouveau tiroir"><button class="ib" data-a="addloc" data-id="${f.id}" aria-label="Ajouter le tiroir">＋</button></div></div></div>
-      <p style="margin-top:20px"><button class="outline" style="width:100%;min-height:48px" data-a="fzdel" data-id="${f.id}" ${s.freezers.length < 2 ? "disabled" : ""}>Supprimer ce congélateur</button></p>
-      <div class="s" style="text-align:center">${s.freezers.length < 2 ? "Impossible de supprimer le dernier congélateur." : ni ? `Les ${ni} produits devront être déplacés.` : ""}</div>`;
+    return `<label>Nom</label><input data-ch="fzname" data-id="${f.id}" value="${esc(f.name)}">
+      <label for="fzkind">Type</label><select id="fzkind" data-ch="fzkind" data-id="${f.id}" ${ni ? "disabled" : ""}>${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === kindOf(s, f.id) ? "selected" : ""}>${v.Name}</option>`).join("")}</select>${ni ? '<div class="s">Le type ne peut changer que si l\'appareil est vide.</div>' : ""}
+      <div class="s" style="margin-top:6px">Enregistré automatiquement · ${locs.length} ${K1.loc}${locs.length > 1 ? "s" : ""} · ${ni} produit${ni > 1 ? "s" : ""}</div>
+      <h2>${K1.Loc}s</h2><div class="card" style="padding:0;overflow:hidden">${rows}<div class="dw"><div class="row"><input data-newloc="${f.id}" placeholder="${K1.newLoc}" aria-label="${K1.newLoc}"><button class="ib" data-a="addloc" data-id="${f.id}" aria-label="${K1.addLoc}">＋</button></div></div></div>
+      <p style="margin-top:20px"><button class="outline" style="width:100%;min-height:48px" data-a="fzdel" data-id="${f.id}" ${s.freezers.length < 2 ? "disabled" : ""}>Supprimer cet appareil</button></p>
+      <div class="s" style="text-align:center">${s.freezers.length < 2 ? "Impossible de supprimer le dernier appareil." : ni ? `${ni > 1 ? `Les ${ni} produits devront être déplacés.` : "Le produit devra être déplacé."}` : ""}</div>`;
   }
 
   _newfz() {
-    const { name, cnt } = this.nf;
-    const chips = Array.from({ length: cnt }, (_, k) => `<span class="chip" style="margin:0;background:var(--secondary-background-color);color:var(--primary-text-color);font-weight:400;font-size:13px;padding:6px 12px;border-radius:16px">Tiroir ${k + 1}</span>`).join("");
-    return `<label>Nom</label><input id="nfname" value="${esc(name)}" placeholder="Ex. Congélateur cave">
-      <label>Nombre de tiroirs</label><div class="step"><button type="button" class="sec" data-a="nfminus" aria-label="Retirer un tiroir">−</button><input id="nfcnt" type="number" min="0" max="20" value="${cnt}" readonly><button type="button" class="sec" data-a="nfplus" aria-label="Ajouter un tiroir">+</button></div>
-      <label>Tiroirs créés (renommables ensuite)</label><div class="chips">${chips || '<span class="s">Aucun</span>'}</div>
-      <div class="acts" style="margin-top:16px"><button data-a="nfcreate">Créer le congélateur</button><button class="sec" data-a="back">Annuler</button></div>`;
+    const { name, cnt, kind } = this.nf, K1 = KINDS[kind];
+    const chips = Array.from({ length: cnt }, (_, k) => `<span class="chip" style="margin:0;background:var(--secondary-background-color);color:var(--primary-text-color);font-weight:400;font-size:13px;padding:6px 12px;border-radius:16px">${K1.Loc} ${k + 1}</span>`).join("");
+    return `<label for="nfkind">Type</label><select id="nfkind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? "selected" : ""}>${v.Name}</option>`).join("")}</select>
+      <label>Nom</label><input id="nfname" value="${esc(name)}" placeholder="Ex. ${K1.Name} ${kind === "fridge" ? "cuisine" : "cave"}">
+      <label>Nombre de ${K1.loc}s</label><div class="step"><button type="button" class="sec" data-a="nfminus" aria-label="Retirer ${K1.theLoc === "l'étagère" ? "une étagère" : "un tiroir"}">−</button><input id="nfcnt" type="number" min="0" max="20" value="${cnt}" readonly><button type="button" class="sec" data-a="nfplus" aria-label="Ajouter ${K1.theLoc === "l'étagère" ? "une étagère" : "un tiroir"}">+</button></div>
+      <label>${K1.Loc}s créés (renommables ensuite)</label><div class="chips">${chips || '<span class="s">Aucun</span>'}</div>
+      <div class="acts" style="margin-top:16px"><button data-a="nfcreate">Créer l'appareil</button><button class="sec" data-a="back">Annuler</button></div>`;
   }
 
   _durations(s) {
-    const rows = Object.entries(CAT_LABELS).map(([k, v]) => {
-      const mod = s.durations[k] !== s.default_durations[k];
-      return `<div class="durr"><div style="flex:1;min-width:0"><div class="n">${v}</div>${mod ? '<span class="chip soon" style="margin-top:4px">Modifiée</span>' : ""}</div>
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div class="row" style="gap:6px"><input data-ch="dur" data-id="${k}" type="number" min="1" max="3650" value="${s.durations[k]}" aria-label="${v} : durée en jours"><span class="s">j</span></div>
-        ${mod ? `<button class="sec" data-a="durreset" data-id="${k}" style="background:none;color:var(--primary-color);min-height:44px">Défaut : ${s.default_durations[k]} j</button>` : '<span class="s" style="padding:0 12px">Défaut</span>'}</div></div>`;
-    }).join("");
-    return `<p class="s">Durée au congélateur pour calculer la date d'expiration des produits ajoutés. Une durée modifiée ne s'applique qu'aux futurs produits.</p><div class="card" style="padding:0">${rows}</div><p class="s">Seuil d'alerte : ${s.threshold_days} j (Paramètres de l'intégration).</p>`;
+    const section = (kind, cur, def) => {
+      const rows = Object.entries(CAT_LABELS).map(([k, v]) => {
+        const mod = cur[k] !== def[k];
+        return `<div class="durr"><div style="flex:1;min-width:0"><div class="n">${v}</div>${mod ? '<span class="chip soon" style="margin-top:4px">Modifiée</span>' : ""}</div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div class="row" style="gap:6px"><input data-ch="dur" data-kind="${kind}" data-id="${k}" type="number" min="1" max="3650" value="${cur[k]}" aria-label="${v} : durée en jours (${KINDS[kind].name})"><span class="s">j</span></div>
+        ${mod ? `<button class="sec" data-a="durreset" data-kind="${kind}" data-id="${k}" style="background:none;color:var(--primary-color);min-height:44px">Défaut : ${def[k]} j</button>` : '<span class="s" style="padding:0 12px">Défaut</span>'}</div></div>`;
+      }).join("");
+      return `<h2>${KINDS[kind].Name}</h2><div class="card" style="padding:0">${rows}</div>`;
+    };
+    return `<p class="s">Durée utilisée pour calculer la date d'expiration des produits ajoutés. Au réfrigérateur, la date de l'emballage prime : saisissez-la dans « Expire le ». Une durée modifiée ne s'applique qu'aux futurs produits.</p>${section("freezer", s.durations, s.default_durations)}${section("fridge", s.durations_fridge, s.default_durations_fridge)}<p class="s">Seuil d'alerte : ${s.threshold_days} j au congélateur (Paramètres de l'intégration), ${s.fridge_threshold_days} j au réfrigérateur.</p>`;
   }
 
   _sheet(s) {
@@ -407,15 +447,17 @@ class FridgeManagerPanel extends HTMLElement {
     const tfz = dests.some((f) => f.id === sh.tfz) ? sh.tfz : isFz ? dests[0].id : obj.freezer_id;
     const locs = s.locations.filter((l) => l.freezer_id === tfz && l.id !== sh.id);
     const mode = isFz ? "move" : sh.mode || "unplaced";
+    const KO = K(s, isFz ? sh.id : obj.freezer_id), KT = K(s, tfz); // KO : vocabulaire de l'appareil supprimé ou d'origine, KT : de la destination
+    const cross = n && (isFz || mode === "move") && kindOf(s, isFz ? sh.id : obj.freezer_id) !== kindOf(s, tfz);
     const opts = (list, cur) => list.map((x) => `<option value="${x.id}" ${x.id === cur ? "selected" : ""}>${esc(x.name)}</option>`).join("");
-    const where = `<div class="row"><div><label>Congélateur</label><select data-sh="tfz">${opts(dests, tfz)}</select></div><div><label>Tiroir</label><select data-sh="tloc"><option value="">—</option>${opts(locs, sh.tloc)}</select></div></div>`;
+    const where = `<div class="row"><div><label>Appareil</label><select data-sh="tfz">${opts(dests, tfz)}</select></div><div><label>${KT.Loc}</label><select data-sh="tloc"><option value="">—</option>${opts(locs, sh.tloc)}</select></div></div>`;
     let body;
     if (!n) body = `<p class="s">Il est vide.</p>`;
-    else if (isFz) body = `<p class="s">${n} produit${n > 1 ? "s" : ""} se trouve${n > 1 ? "nt" : ""} dans ce congélateur. Choisissez où les ranger.</p>${where}`;
-    else body = `<p class="s">${n} produit${n > 1 ? "s" : ""} se trouve${n > 1 ? "nt" : ""} dans ce tiroir. Choisissez où les ranger.</p>
-      <label class="rd"><input type="radio" name="mode" data-sh="mode" value="unplaced" ${mode === "unplaced" ? "checked" : ""}><span>Les laisser sans tiroir</span></label>
+    else if (isFz) body = `<p class="s">${n} produit${n > 1 ? "s" : ""} se trouve${n > 1 ? "nt" : ""} dans cet appareil. Choisissez où les ranger.</p>${where}`;
+    else body = `<p class="s">${n} produit${n > 1 ? "s" : ""} se trouve${n > 1 ? "nt" : ""} dans ${KO.thisLoc}. Choisissez où les ranger.</p>
+      <label class="rd"><input type="radio" name="mode" data-sh="mode" value="unplaced" ${mode === "unplaced" ? "checked" : ""}><span>Les laisser sans ${KO.loc}</span></label>
       <label class="rd"><input type="radio" name="mode" data-sh="mode" value="move" ${mode === "move" ? "checked" : ""}><span>Les déplacer vers…</span></label>${mode === "move" ? where : ""}`;
-    return `<div class="sc" data-a="shcancel"></div><div class="sheet" role="dialog" aria-label="Confirmer la suppression"><h2>Supprimer ${isFz ? "le congélateur" : "le tiroir"} « ${esc(obj.name)} » ?</h2>${body}
+    return `<div class="sc" data-a="shcancel"></div><div class="sheet" role="dialog" aria-label="Confirmer la suppression"><h2>Supprimer ${isFz ? "l'appareil" : KO.theLoc} « ${esc(obj.name)} » ?</h2>${body}${cross ? '<p class="s">Le type change : les dates d\'expiration des produits seront recalculées.</p>' : ""}
       <div class="acts"><button class="danger" data-a="shconfirm">${n ? `Supprimer et déplacer ${n} produit${n > 1 ? "s" : ""}` : "Supprimer"}</button><button class="sec" data-a="shcancel">Annuler</button></div></div>`;
   }
 
@@ -433,6 +475,12 @@ class FridgeManagerPanel extends HTMLElement {
     const $ = (sel) => this.shadowRoot.querySelector(sel);
     const val = (sel) => $(sel)?.value ?? "";
     const s = this.state;
+    const mvfz = $("#mvfz");
+    if (mvfz) mvfz.onchange = () => { this.mv = { ...this._readMv(), location_id: "" }; this._rendered = null; this._render(true); };
+    const mvq = $("#mvqty");
+    if (mvq) mvq.onchange = () => { this.mv = this._readMv(); this._rendered = null; this._render(true); };
+    const nfk = $("#nfkind");
+    if (nfk) nfk.onchange = () => { this.nf = { ...this.nf, name: val("#nfname"), kind: nfk.value }; this._rendered = null; this._render(true); };
     const fzSel = $("#freezer");
     if (fzSel) fzSel.onchange = () => { this.draft = this._readDraft(); this.draft.freezer_id = fzSel.value; this.draft.location_id = ""; this._rendered = null; this._render(true); };
     const flt = $("#flt");
@@ -455,11 +503,12 @@ class FridgeManagerPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-ch]").forEach((el) => {
       el.onchange = async () => {
         const k = el.dataset.ch, id = el.dataset.id, v = el.value.trim();
-        if (k === "dur") { const old = s.durations[id], set = (days) => this._call("set_category_duration", { category: id, days }); if (await set(Number(el.value))) this._notify("Durée enregistrée", () => set(old)); return; }
+        if (k === "dur") { const kind = el.dataset.kind, old = (kind === "fridge" ? s.durations_fridge : s.durations)[id], set = (days) => this._call("set_category_duration", { category: id, days, kind }); if (await set(Number(el.value))) this._notify("Durée enregistrée", () => set(old)); return; }
+        if (k === "fzkind") { await this._call("update_freezer", { freezer_id: id, kind: el.value }); return; }
         const isFz = k === "fzname", old = (isFz ? s.freezers : s.locations).find((x) => x.id === id)?.name;
         if (!v || v === old) { el.value = old ?? ""; return; }
         const upd = (name) => this._call(isFz ? "update_freezer" : "update_location", isFz ? { freezer_id: id, name } : { location_id: id, name });
-        if (await upd(v)) this._notify(`${isFz ? "Congélateur" : "Tiroir"} renommé en « ${v} »`, () => upd(old));
+        if (await upd(v)) this._notify(`${isFz ? "Appareil" : "Emplacement"} renommé en « ${v} »`, () => upd(old));
       };
     });
     this.shadowRoot.querySelectorAll("[data-a]").forEach((el) => {
@@ -484,7 +533,7 @@ class FridgeManagerPanel extends HTMLElement {
         }
         else if (a === "favtoggle") { const i = s.items.find((x) => x.id === id); if (i) await this._favToggle(i); }
         else if (a === "detail") { this.detailId = id; this.view = "detail"; this.err = ""; this._rendered = null; this._render(true); }
-        else if (a === "back") this._back(["freezer", "newfz", "durations", "favorites"].includes(this.view) ? "manage" : this.view === "add" && this.draft.edit_id ? "detail" : "list");
+        else if (a === "back") this._back(["freezer", "newfz", "durations", "favorites"].includes(this.view) ? "manage" : this.view === "move" || (this.view === "add" && this.draft.edit_id) ? "detail" : "list");
         else if (a === "tgl") { this.closed.has(id) ? this.closed.delete(id) : this.closed.add(id); this._render(true); }
         else if (a === "hist") { this.view = "history"; this.history = null; this.err = ""; this._rendered = null; this._render(true); this._loadHistory(); }
         else if (a === "undo") await this._undo();
@@ -511,17 +560,28 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "pick") { const r = this.results[Number(el.dataset.i)]; this.draft = { ...this._readDraft(), q: "", name: r.name, brand: r.brand, category: r.category, image: r.image }; this.results = null; this.nameSug = []; this._rendered = null; this._render(true); }
         else if (a === "refreshoff") await this._call("refresh_off_db", {});
         else if (a === "save") await this._save();
+        else if (a === "mvopen") { const i = s.items.find((x) => x.id === id); this.mv = { freezer_id: i.freezer_id, location_id: i.location_id || "", qty: i.qty }; this.view = "move"; this.err = ""; this._rendered = null; this._render(true); }
+        else if (a === "mvminus" || a === "mvplus") { const cur = this._readMv(); this.mv = { ...cur, qty: this._clampMv(cur.qty + (a === "mvplus" ? 1 : -1)) }; this._rendered = null; this._render(true); }
+        else if (a === "mvdo") {
+          const m = this._readMv(), data = { item_id: this.detailId, freezer_id: m.freezer_id, qty: m.qty };
+          if (m.location_id) data.location_id = m.location_id;
+          if (await this._call("move_item", data)) {
+            const it = s.items.find((x) => x.id === this.detailId);
+            this._flash(`${it.name} : ${m.qty} déplacé${m.qty > 1 ? "s" : ""} vers ${s.freezers.find((f) => f.id === m.freezer_id).name}`);
+            this._home();
+          }
+        }
         else if (a === "fzopen") { this.fzId = id; this.view = "freezer"; this.err = ""; this._rendered = null; this._render(true); }
         else if (a === "fzup" || a === "fzdown") await this._reorder("reorder_freezers", {}, s.freezers, id, a === "fzup" ? -1 : 1);
         else if (a === "locup" || a === "locdown") await this._reorder("reorder_locations", { freezer_id: this.fzId }, s.locations.filter((l) => l.freezer_id === this.fzId), id, a === "locup" ? -1 : 1);
-        else if (a === "addfzpage") { this.nf = { name: "", cnt: 3 }; this.view = "newfz"; this.err = ""; this._rendered = null; this._render(true); }
-        else if (a === "nfminus" || a === "nfplus") { this.nf = { name: val("#nfname"), cnt: Math.max(0, Math.min(20, this.nf.cnt + (a === "nfplus" ? 1 : -1))) }; this._rendered = null; this._render(true); }
+        else if (a === "addfzpage") { this.nf = { name: "", cnt: 3, kind: "freezer" }; this.view = "newfz"; this.err = ""; this._rendered = null; this._render(true); }
+        else if (a === "nfminus" || a === "nfplus") { this.nf = { name: val("#nfname"), kind: this.nf.kind, cnt: Math.max(0, Math.min(20, this.nf.cnt + (a === "nfplus" ? 1 : -1))) }; this._rendered = null; this._render(true); }
         else if (a === "nfcreate") {
           const name = val("#nfname").trim();
           if (!name) { this.nf.name = ""; this.err = "Le nom est obligatoire"; this._rendered = null; this._render(true); return; }
-          const res = await this._call("add_freezer", { name }, true);
+          const res = await this._call("add_freezer", { name, kind: this.nf.kind }, true);
           if (!res) return;
-          for (let k = 1; k <= this.nf.cnt; k++) await this._call("add_location", { freezer_id: res.id, name: `Tiroir ${k}` });
+          for (let k = 1; k <= this.nf.cnt; k++) await this._call("add_location", { freezer_id: res.id, name: `${KINDS[this.nf.kind].Loc} ${k}` });
           this._back("manage");
         }
         else if (a === "addloc") { const n = val(`[data-newloc="${id}"]`).trim(); if (n) await this._call("add_location", { freezer_id: id, name: n }); }
@@ -532,7 +592,7 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "fzdel") { this.sheet = { kind: "freezer", id }; this._render(true); }
         else if (a === "shcancel") { this.sheet = null; this._render(true); }
         else if (a === "shconfirm") await this._confirmDelete();
-        else if (a === "durreset") await this._call("set_category_duration", { category: id, days: s.default_durations[id] });
+        else if (a === "durreset") { const kind = el.dataset.kind; await this._call("set_category_duration", { category: id, days: (kind === "fridge" ? s.default_durations_fridge : s.default_durations)[id], kind }); }
       };
     });
   }
@@ -643,7 +703,7 @@ class FridgeManagerPanel extends HTMLElement {
       if (d.expires_on) upd.expires_on = d.expires_on;
       const mv = { item_id: d.edit_id, freezer_id: d.freezer_id };
       if (d.location_id) mv.location_id = d.location_id;
-      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this.detailId = d.edit_id; this._back("detail"); }
+      if ((await this._call("update_item", upd)) && (await this._call("move_item", mv))) { this._flash(`${d.name} : modifié`); this._home(); }
       return;
     }
     const data = { name: d.name, category: d.category, qty: d.qty, unit: d.unit, freezer_id: d.freezer_id, frozen_on: d.frozen_on };
@@ -653,7 +713,8 @@ class FridgeManagerPanel extends HTMLElement {
     if (d.expires_on) data.expires_on = d.expires_on;
     if (await this._call("add_item", data)) {
       if (this.shadowRoot.querySelector("#savefav")?.checked) await this._call("add_favorite", { name: d.name, category: d.category, brand: d.brand || undefined, image: d.image || undefined });
-      this._back("list");
+      this._flash(`${d.name} : ${d.qty} ajouté${d.qty > 1 ? "s" : ""}`);
+      this._home();
     }
   }
 }

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Fridge Manager",
-        "description": "Add the freezer inventory."
+        "description": "Add the freezer and fridge inventory."
       }
     }
   },

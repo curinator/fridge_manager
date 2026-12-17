@@ -23,7 +23,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         webcomponent_name="fridge-manager-panel",
         frontend_url_path=PANEL_URL_PATH,
         module_url=f"{STATIC_URL}/panel.js?v={VERSION}-{mtime}",
-        sidebar_title="Congélateurs",
+        sidebar_title="Appareils",
         sidebar_icon="mdi:fridge",
         require_admin=False,
     )

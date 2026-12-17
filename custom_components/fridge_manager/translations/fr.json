@@ -1,6 +1,6 @@
 {
   "config": {
-    "step": {"user": {"title": "Fridge Manager", "description": "Ajouter l'inventaire de congélateurs."}}
+    "step": {"user": {"title": "Fridge Manager", "description": "Ajouter l'inventaire des congélateurs et réfrigérateurs."}}
   },
   "options": {
     "step": {"init": {"data": {"threshold_days": "Seuil « bientôt périmé » (jours)"}}}

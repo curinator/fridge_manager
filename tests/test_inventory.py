@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import pathlib
 import unittest
 from datetime import date
@@ -224,6 +225,156 @@ class InventoryTest(unittest.TestCase):
         self.inv.add_item(name="x", frozen_on=D)
         again = Inventory(json.loads(json.dumps(self.inv.data)))
         self.assertEqual(again.data, self.inv.data)
+
+    # --- réfrigérateurs ---
+    def test_kind_default_and_validation(self):
+        self.assertEqual(self.inv.kind_of(self.f1), "freezer")
+        self.assertEqual(self.inv.kind_of(self.inv.add_freezer("Frigo", "fridge")), "fridge")
+        with self.assertRaises(InventoryError):
+            self.inv.add_freezer("X", "cave")
+        del self.inv.data["freezers"][0]["kind"]  # anciennes données sans kind
+        self.assertEqual(self.inv.kind_of(self.f1), "freezer")
+
+    def test_durations_have_same_categories(self):
+        self.assertEqual(set(inv_mod.DEFAULT_DURATIONS_FRIDGE), set(inv_mod.DEFAULT_DURATIONS))
+
+    def test_fridge_duration_and_override(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        i = self.inv.add_item(name="steak", frozen_on=D, category="viande", freezer_id=fr)
+        self.assertEqual(self.inv.item(i)["expires_on"], "2026-12-18")  # 3 j au frigo (180 j au congélateur)
+        self.inv.set_category_duration("viande", 5, "fridge")
+        self.assertEqual(self.inv.duration("viande", "fridge"), 5)
+        self.assertEqual(self.inv.duration("viande"), 180)  # le congélateur est intact
+        self.inv.set_category_duration("viande", 3, "fridge")  # défaut du frigo (et non du congélateur) : surcharge effacée
+        self.assertEqual(self.inv.data["durations_fridge"], {})
+
+    def test_update_freezer_kind_rules(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        self.inv.update_freezer(fr, kind="freezer")  # vide : autorisé, nom inchangé
+        self.assertEqual((self.inv.freezer(fr)["kind"], self.inv.freezer(fr)["name"]), ("freezer", "Frigo"))
+        self.inv.add_item(name="x", frozen_on=D, freezer_id=fr)
+        with self.assertRaises(InventoryError):
+            self.inv.update_freezer(fr, kind="fridge")
+        self.inv.update_freezer(fr, kind="freezer", name="Cave")  # même type : pas d'erreur
+        with self.assertRaises(InventoryError):
+            self.inv.update_freezer(fr)
+
+    def test_move_freezer_to_fridge_shortens_expiry(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        long_ = self.inv.add_item(name="steak", frozen_on=D, category="viande")
+        short = self.inv.add_item(name="glace", frozen_on=D, category="glaces", expires_on="2026-12-16")
+        for i in (long_, short):
+            self.inv.move_item(i, fr, today=D)
+        self.assertEqual(self.inv.item(long_)["expires_on"], "2026-12-17")  # aujourd'hui + 2 j
+        self.assertEqual(self.inv.item(short)["expires_on"], "2026-12-16")  # déjà plus court : conservée
+        self.assertEqual(self.inv.item(long_)["frozen_on"], "2026-12-15")
+
+    def test_move_fridge_to_freezer_restarts_from_today(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        i = self.inv.add_item(name="steak", frozen_on=date(2026, 12, 1), category="viande", freezer_id=fr)
+        self.inv.move_item(i, self.f1, today=D)
+        it = self.inv.item(i)
+        self.assertEqual((it["frozen_on"], it["expires_on"]), ("2026-12-15", "2027-06-13"))  # + 180 j
+
+    def test_same_kind_move_keeps_dates(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        i = self.inv.add_item(name="steak", frozen_on=D, category="viande")
+        before = dict(self.inv.item(i))
+        self.inv.move_item(i, f2, today=date(2030, 1, 1))
+        self.assertEqual((self.inv.item(i)["frozen_on"], self.inv.item(i)["expires_on"]), (before["frozen_on"], before["expires_on"]))
+
+    def test_remove_freezer_and_location_recompute_across_kinds(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        a = self.inv.add_item(name="a", frozen_on=D, category="viande")
+        self.inv.remove_freezer(self.f1, move_to_freezer_id=fr, today=D)
+        self.assertEqual(self.inv.item(a)["expires_on"], "2026-12-17")
+        f2 = self.inv.add_freezer("Congélateur 2")
+        loc = self.inv.add_location(fr, "Étagère")
+        b = self.inv.add_item(name="b", frozen_on=D, category="viande", freezer_id=fr, location_id=loc, expires_on="2026-12-20")
+        self.inv.remove_location(loc, move_to_freezer_id=f2, today=D)
+        self.assertEqual((self.inv.item(b)["frozen_on"], self.inv.item(b)["expires_on"]), ("2026-12-15", "2027-06-13"))
+
+    def test_move_partial_splits_line(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        i = self.inv.add_item(name="steaks", frozen_on=D, category="viande", qty=3, brand="B", image="img")
+        new = self.inv.move_item(i, fr, today=D, qty=1)
+        self.assertNotEqual(new, i)
+        self.assertEqual((self.inv.item(i)["qty"], self.inv.item(i)["freezer_id"], self.inv.item(i)["expires_on"]), (2, self.f1, "2027-06-13"))
+        moved = self.inv.item(new)
+        self.assertEqual((moved["qty"], moved["freezer_id"], moved["expires_on"], moved["brand"], moved["image"]), (1, fr, "2026-12-17", "B", "img"))
+        self.assertEqual(len(self.inv.data["items"]), 2)
+
+    def test_move_qty_rules(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        i = self.inv.add_item(name="x", frozen_on=D, qty=2)
+        self.assertEqual(self.inv.move_item(i, f2, qty=2), i)  # quantité entière : la ligne bouge, même id
+        self.assertEqual((self.inv.item(i)["freezer_id"], len(self.inv.data["items"])), (f2, 1))
+        for bad in (0, 3, True, "1"):
+            with self.assertRaises(InventoryError):
+                self.inv.move_item(i, self.f1, qty=bad)
+        with self.assertRaises(InventoryError):
+            self.inv.move_item(i, f2, qty=1)  # déjà à cet emplacement : une séparation ne changerait rien
+
+    def test_identical_lines_are_merged_on_add(self):
+        a = self.inv.add_item(name="steak", frozen_on=D, category="viande", qty=2)
+        b = self.inv.add_item(name="steak", frozen_on=D, category="viande", qty=3)
+        self.assertEqual(b, a)  # l'id conservé est celui de la ligne existante
+        self.assertEqual((len(self.inv.data["items"]), self.inv.item(a)["qty"]), (1, 5))
+        self.assertEqual([e["item_id"] for e in self.inv.history()], [a, a])  # le journal pointe vers la ligne conservée
+        self.inv.add_item(name="steak", frozen_on=D, category="viande", expires_on="2027-01-01")  # autre expiration : ligne distincte
+        self.inv.add_item(name="steak", frozen_on=D, category="viande", brand="X")
+        self.assertEqual(len(self.inv.data["items"]), 3)
+
+    def test_partial_move_back_merges(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        i = self.inv.add_item(name="x", frozen_on=D, qty=3)
+        part = self.inv.move_item(i, f2, qty=1)
+        self.assertEqual(self.inv.move_item(part, self.f1), i)  # retour : fusion dans la ligne d'origine
+        self.assertEqual([(x["id"], x["qty"]) for x in self.inv.data["items"]], [(i, 3)])
+
+    def test_undo_recreated_line_merges_into_twin(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        i = self.inv.add_item(name="x", frozen_on=D, qty=3)
+        p = self.inv.move_item(i, f2, qty=1)
+        _, ev = self.inv.consume_item(p, 1)  # la ligne p est vidée donc supprimée
+        p2 = self.inv.move_item(i, f2, qty=1)  # une nouvelle ligne identique à p existe
+        self.inv.undo_consume(ev)  # p est recréée puis fusionnée dans p2
+        self.assertEqual([(x["id"], x["qty"], x["freezer_id"]) for x in self.inv.data["items"]], [(i, 1, self.f1), (p2, 2, f2)])
+
+    def test_remove_freezer_merges_moved_lines(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        self.inv.add_item(name="x", frozen_on=D, qty=1, freezer_id=f2)
+        self.inv.add_item(name="x", frozen_on=D, qty=2)
+        self.inv.remove_freezer(self.f1, move_to_freezer_id=f2)
+        self.assertEqual([(i["qty"], i["freezer_id"]) for i in self.inv.data["items"]], [(3, f2)])
+
+    def test_existing_duplicates_merged_on_load(self):
+        a = self.inv.add_item(name="x", frozen_on=D, qty=1)
+        self.inv.data["items"].append({**self.inv.item(a), "id": "dup", "qty": 4})
+        inv2 = Inventory(json.loads(json.dumps(self.inv.data)))
+        self.assertEqual([(i["id"], i["qty"]) for i in inv2.data["items"]], [("dup", 5)])
+
+    def test_merge_tolerates_old_items_without_optional_fields(self):
+        a = self.inv.add_item(name="x", frozen_on=D, qty=1)
+        old = {k: v for k, v in self.inv.item(a).items() if k not in ("unit", "brand", "image")}  # ancien format
+        self.inv.data["items"].append({**old, "id": "old", "qty": 2})
+        inv2 = Inventory(json.loads(json.dumps(self.inv.data)))  # ne doit pas lever KeyError
+        self.assertEqual([i["qty"] for i in inv2.data["items"]], [3])
+
+    def test_stats_threshold_by_kind(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        self.inv.add_item(name="f5", frozen_on=D, expires_on="2026-12-20")  # congélateur, dans 5 j, seuil 7 : bientôt
+        self.inv.add_item(name="r3", frozen_on=D, expires_on="2026-12-18", freezer_id=fr)  # frigo, dans 3 j : pas encore
+        self.inv.add_item(name="r2", frozen_on=D, expires_on="2026-12-17", freezer_id=fr)  # frigo, dans 2 j : bientôt
+        st = self.inv.stats(D, 7)
+        self.assertEqual((st["total"], st["soon"], st["expired"]), (3, 2, 0))
+        self.assertEqual([(f["kind"], f["soon"]) for f in st["freezers"]], [("freezer", 1), ("fridge", 1)])
+
+    def test_roundtrip_keeps_fridge_data(self):
+        fr = self.inv.add_freezer("Frigo", "fridge")
+        self.inv.set_category_duration("viande", 5, "fridge")
+        inv2 = Inventory(json.loads(json.dumps(self.inv.data)))
+        self.assertEqual((inv2.kind_of(fr), inv2.duration("viande", "fridge")), ("fridge", 5))
 
 
 class VersionTest(unittest.TestCase):
