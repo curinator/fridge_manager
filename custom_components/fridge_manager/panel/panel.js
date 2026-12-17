@@ -50,7 +50,7 @@ button.danger{background:var(--error-color,#c00)}
 button.ico{padding:6px 10px}
 header button{min-width:44px;min-height:44px;color:inherit;background:color-mix(in srgb,currentColor 18%,transparent)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:0 24px 8px 0;mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
-.tabs button{white-space:nowrap}.tabs button.on{outline:2px solid var(--primary-color);outline-offset:-2px}button:focus-visible{outline-offset:-2px}
+.tabs button{white-space:nowrap;flex:none}.tabs button.on{outline:2px solid var(--primary-color);outline-offset:-2px}button:focus-visible{outline-offset:-2px}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px;margin:8px 0;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .ripple{position:absolute;border-radius:50%;background:currentColor;opacity:.25;transform:scale(0);animation:rp .5s ease-out forwards;pointer-events:none}@keyframes rp{to{transform:scale(1);opacity:0}}
 .ib{width:44px;height:44px;padding:0;flex:none;font-size:18px;display:flex;align-items:center;justify-content:center}.ib:disabled{opacity:.35}
