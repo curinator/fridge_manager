@@ -38,7 +38,7 @@ FRIDGE_THRESHOLD_DAYS = 2  # seuil « bientôt périmé » des frigos (celui des
 DEFAULT_CATEGORY = "autre"
 DEFAULT_UNIT = "unité"
 DEFAULT_FREEZER_NAME = "Congélateur"
-TWIN_KEY = ("name", "brand", "category", "unit", "freezer_id", "location_id", "frozen_on", "expires_on", "opened_on", "thawed")  # deux lignes égales sur ces champs sont fusionnées
+TWIN_KEY = ("name", "brand", "category", "unit", "freezer_id", "location_id", "frozen_on", "expires_on", "thawed")  # deux lignes égales sur ces champs sont fusionnées
 HISTORY_MAX = 2000  # shortcut: journal borné aux 2000 derniers événements, à relever ou archiver si on veut un historique complet
 
 
@@ -333,56 +333,16 @@ class Inventory:
         self._check_location(freezer_id, location_id)
         if qty is not None:
             _check_qty(qty)
-            if qty < item["qty"] and (freezer_id, location_id or None) == (item["freezer_id"], item["location_id"]):
-                raise InventoryError("le produit est déjà à cet emplacement")
-            item = self._split(item, qty)
+            if qty > item["qty"]:
+                raise InventoryError(f"quantité insuffisante ({item['qty']} restant)")
+            if qty < item["qty"]:
+                if (freezer_id, location_id or None) == (item["freezer_id"], item["location_id"]):
+                    raise InventoryError("le produit est déjà à cet emplacement")
+                part = {**item, "id": _new_id(), "qty": qty}
+                item["qty"] -= qty
+                self.data["items"].append(part)
+                item = part
         return self._relocate(item, freezer_id, location_id, today)
-
-    def _split(self, item: dict[str, Any], qty: int) -> dict[str, Any]:
-        """Sépare `qty` unités dans une nouvelle ligne (même champs, nouvel id) et la retourne ; `item` garde le reste.
-        Retourne `item` lui-même si `qty` est sa quantité entière."""
-        _check_qty(qty)
-        if qty > item["qty"]:
-            raise InventoryError(f"quantité insuffisante ({item['qty']} restant)")
-        if qty == item["qty"]:
-            return item
-        part = {**item, "id": _new_id(), "qty": qty}
-        item["qty"] -= qty
-        self.data["items"].append(part)
-        return part
-
-    def open_item(self, item_id: str, days: int, qty: int = 1, today: date | None = None) -> tuple[str, str]:
-        """Ouvre `qty` unités (la ligne est séparée si besoin) : à consommer sous `days` jours. L'expiration devient
-        min(expiration actuelle, aujourd'hui + days). Retourne (id de la ligne ouverte, id de l'événement)."""
-        item = self.item(item_id)
-        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
-            raise InventoryError("days: entier entre 1 et 365 attendu")
-        if item.get("opened_on"):
-            raise InventoryError("produit déjà ouvert")
-        today = today or date.today()
-        part = self._split(item, qty)
-        before = part["expires_on"]
-        part["opened_on"], part["use_within_days"] = today.isoformat(), days
-        part["expires_on"] = min(before, (today + timedelta(days=days)).isoformat())  # dates ISO : l'ordre texte = l'ordre des dates
-        ev = self._log("opened", part, qty)
-        ev["before_expires_on"] = before  # pour annuler l'ouverture
-        return self._merge_into_twin(part), ev["id"]
-
-    def undo_open(self, event_id: str) -> None:
-        """Annule une ouverture : les unités ouvertes retrouvent leur expiration d'avant (et se refusionnent avec leurs jumelles)."""
-        h = self.data["history"]
-        ev = next((e for e in h if e["id"] == event_id and e["event"] == "opened"), None)
-        if ev is None:
-            raise InventoryError("événement inconnu ou déjà annulé")
-        item = next((i for i in self.data["items"] if i["id"] == ev["item_id"]), None)
-        if item is None or not item.get("opened_on") or item["qty"] < ev["qty"]:
-            raise InventoryError("le produit a changé depuis l'ouverture")
-        part = self._split(item, ev["qty"])
-        part["expires_on"] = ev["before_expires_on"]
-        part.pop("opened_on", None)
-        part.pop("use_within_days", None)
-        self._merge_into_twin(part)
-        h.remove(ev)
 
     def _relocate(self, item: dict[str, Any], freezer_id: str, location_id: str | None, today: date | None) -> str:
         """Seul chemin de déplacement. Changement de type : congélateur -> frigo raccourcit l'expiration (décongélation),
@@ -395,8 +355,6 @@ class Inventory:
                 item["expires_on"] = min(item["expires_on"], (today + timedelta(days=THAW_DAYS)).isoformat())  # dates ISO : l'ordre texte = l'ordre des dates
             else:
                 item["frozen_on"] = today.isoformat()
-                item.pop("opened_on", None)  # la congélation repart de zéro
-                item.pop("use_within_days", None)
                 item["expires_on"] = (today + timedelta(days=self.duration(item["category"], new))).isoformat()
         item["freezer_id"], item["location_id"] = freezer_id, location_id or None
         return self._merge_into_twin(item)

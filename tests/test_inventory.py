@@ -2,7 +2,7 @@ import importlib.util
 import json
 import pathlib
 import unittest
-from datetime import date, timedelta
+from datetime import date
 
 # Charge inventory.py par chemin : le package importerait Home Assistant.
 _p = pathlib.Path(__file__).parent.parent / "custom_components/fridge_manager/inventory.py"
@@ -361,72 +361,16 @@ class InventoryTest(unittest.TestCase):
         inv2 = Inventory(json.loads(json.dumps(self.inv.data)))  # ne doit pas lever KeyError
         self.assertEqual([i["qty"] for i in inv2.data["items"]], [3])
 
-    # --- ouverture et décongélation ---
-    def test_open_item_splits_and_caps_expiry(self):
-        fr = self.inv.add_freezer("Frigo", "fridge")
-        i = self.inv.add_item(name="yaourt", frozen_on=D, category="produits_laitiers", qty=4, freezer_id=fr)  # expire le 2026-12-22
-        new, ev = self.inv.open_item(i, 3, qty=1, today=D)
-        self.assertNotEqual(new, i)
-        self.assertEqual((self.inv.item(i)["qty"], self.inv.item(i)["expires_on"], self.inv.item(i).get("opened_on")), (3, "2026-12-22", None))
-        o = self.inv.item(new)
-        self.assertEqual((o["qty"], o["opened_on"], o["use_within_days"], o["expires_on"]), (1, "2026-12-15", 3, "2026-12-18"))
-        e = self.inv.history(1)[0]
-        self.assertEqual((e["event"], e["qty"], e["before_expires_on"], e["id"]), ("opened", 1, "2026-12-22", ev))
-        # l'expiration d'origine plus courte que la limite est conservée
-        j = self.inv.add_item(name="lait", frozen_on=D, qty=1, freezer_id=fr, expires_on="2026-12-16")
-        self.inv.open_item(j, 5, today=D)
-        self.assertEqual(self.inv.item(j)["expires_on"], "2026-12-16")
-
-    def test_open_item_rules(self):
-        i = self.inv.add_item(name="x", frozen_on=D, qty=2)
-        for bad in (0, 366, True, "3"):
-            with self.assertRaises(InventoryError):
-                self.inv.open_item(i, bad, today=D)
-        with self.assertRaises(InventoryError):
-            self.inv.open_item(i, 3, qty=3, today=D)
-        new, _ = self.inv.open_item(i, 3, qty=2, today=D)  # quantité entière : la ligne elle-même est ouverte
-        self.assertEqual(new, i)
-        with self.assertRaises(InventoryError):
-            self.inv.open_item(i, 3, today=D)  # déjà ouvert
-
-    def test_opened_lines_merge_only_with_same_opening(self):
-        i = self.inv.add_item(name="x", frozen_on=D, qty=3)
-        a, _ = self.inv.open_item(i, 3, today=D)
-        b, _ = self.inv.open_item(i, 3, today=D)  # même jour, mêmes jours : fusionnées
-        self.assertEqual(a, b)
-        self.assertEqual(sorted(x["qty"] for x in self.inv.data["items"]), [1, 2])
-        self.inv.open_item(i, 3, today=date(2026, 12, 16))  # dernière unité, autre jour d'ouverture : ligne distincte
-        self.assertEqual(sorted((x["opened_on"], x["qty"]) for x in self.inv.data["items"]), [("2026-12-15", 2), ("2026-12-16", 1)])
-
-    def test_undo_open_restores_and_merges_back(self):
-        i = self.inv.add_item(name="x", frozen_on=D, qty=3)
-        new, ev = self.inv.open_item(i, 3, qty=2, today=D)
-        self.inv.undo_open(ev)
-        self.assertEqual([(x["id"], x["qty"], x["expires_on"], "opened_on" in x) for x in self.inv.data["items"]], [(i, 3, self.inv.item(i)["expires_on"], False)])
-        self.assertEqual(self.inv.item(i)["expires_on"], (D + timedelta(days=90)).isoformat())
-        self.assertEqual([e["event"] for e in self.inv.history()], ["added"])
-        with self.assertRaises(InventoryError):
-            self.inv.undo_open(ev)
-
-    def test_undo_open_refused_when_changed(self):
-        i = self.inv.add_item(name="x", frozen_on=D, qty=2)
-        new, ev = self.inv.open_item(i, 3, today=D)
-        self.inv.consume_item(new, 1)
-        with self.assertRaises(InventoryError):
-            self.inv.undo_open(ev)
-
-    def test_thawed_flag_and_refreeze(self):
+    def test_thawed_flag_and_merge(self):
         fr = self.inv.add_freezer("Frigo", "fridge")
         i = self.inv.add_item(name="x", frozen_on=D, qty=1)
         self.assertFalse(self.inv.item(i).get("thawed"))
         self.inv.move_item(i, fr, today=D)
         self.assertTrue(self.inv.item(i)["thawed"])
-        self.inv.open_item(i, 2, today=D)
-        self.inv.move_item(i, self.f1, today=D)  # recongélation : le drapeau reste, l'ouverture est oubliée
+        self.inv.move_item(i, self.f1, today=D)  # recongélation : le drapeau reste
         it = self.inv.item(i)
         self.assertTrue(it["thawed"])
-        self.assertNotIn("opened_on", it)
-        j = self.inv.add_item(name="x", frozen_on=D, qty=1, expires_on=it["expires_on"])  # jamais décongelé : ne fusionne pas
+        self.inv.add_item(name="x", frozen_on=D, qty=1, expires_on=it["expires_on"])  # jamais décongelé : ne fusionne pas
         self.assertEqual(len(self.inv.data["items"]), 2)
 
     def test_stats_threshold_by_kind(self):

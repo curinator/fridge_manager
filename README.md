@@ -21,9 +21,8 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
   - frigo → congélateur : `frozen_on = aujourd'hui`, `expires_on` = aujourd'hui + durée congélateur de la catégorie ;
   - même type : dates inchangées. « Aujourd'hui » est la date locale de HA.
 - Le type d'un appareil ne peut changer que s'il est vide.
-- Ouverture (`open_item`) : `qty` unités (1 par défaut, ligne séparée si la quantité est plus grande) sont à consommer sous `days` jours (1 à 365) : `opened_on` = aujourd'hui, `use_within_days`, `expires_on = min(expiration actuelle, aujourd'hui + days)`. Refusé si le produit est déjà ouvert. Événement `opened` au journal, avec l'expiration d'avant (`before_expires_on`) ; `undo_open(event_id)` la rend aux unités ouvertes (qui se refusionnent avec leurs jumelles) ; refusé si le produit a changé depuis (consommé, supprimé).
-- Décongélation : un produit déplacé d'un congélateur vers un frigo reçoit `thawed: true`. Le drapeau reste après une recongélation (dont l'ouverture est oubliée) ; le panneau avertit avant un déplacement frigo → congélateur d'un produit décongelé, sans l'interdire.
-- Fusion : deux lignes identiques (nom, marque, catégorie, unité, appareil, emplacement, `frozen_on`, `expires_on`, `opened_on`, `thawed`) sont fusionnées, quantités additionnées, à l'ajout, au déplacement (y compris par suppression d'un appareil ou emplacement), à l'annulation d'une consommation, et au chargement pour les doublons existants. La ligne conservée est celle déjà présente (au chargement : la dernière du doublon) ; le journal pointe vers elle. La modification d'un produit (`update_item`) ne fusionne pas : une ligne devenue identique est fusionnée à son prochain déplacement ou au prochain chargement.
+- Décongélation : un produit déplacé d'un congélateur vers un frigo reçoit `thawed: true`. Le drapeau reste après une recongélation ; le panneau avertit avant un déplacement frigo → congélateur d'un produit décongelé, sans l'interdire.
+- Fusion : deux lignes identiques (nom, marque, catégorie, unité, appareil, emplacement, `frozen_on`, `expires_on`, `thawed`) sont fusionnées, quantités additionnées, à l'ajout, au déplacement (y compris par suppression d'un appareil ou emplacement), à l'annulation d'une consommation, et au chargement pour les doublons existants. La ligne conservée est celle déjà présente (au chargement : la dernière du doublon) ; le journal pointe vers elle. La modification d'un produit (`update_item`) ne fusionne pas : une ligne devenue identique est fusionnée à son prochain déplacement ou au prochain chargement.
 - Un premier congélateur « Congélateur » est créé si l'inventaire est vide.
 - Stockage : `.storage/fridge_manager.inventory`. Si le fichier est corrompu, HA le renomme en `.corrupt.<date>` (récupérable à la main) et l'intégration repart d'un inventaire vide : prévoir des sauvegardes HA.
 
@@ -31,11 +30,11 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 Écriture uniquement par services (`fridge_manager.*`).
 
-- Produits : `add_item`, `update_item`, `consume_item`, `undo_consume`, `open_item(item_id, days, qty?)`, `undo_open(event_id)`, `remove_item`, `move_item(item_id, freezer_id, location_id?, qty?)`.
+- Produits : `add_item`, `update_item`, `consume_item`, `undo_consume`, `remove_item`, `move_item(item_id, freezer_id, location_id?, qty?)`.
 - Appareils et emplacements : `add_freezer(name, kind?)`, `update_freezer(freezer_id, name?, kind?)` (au moins un des deux), `remove_freezer`, `add/update/remove_location`, `reorder_freezers(ids)`, `reorder_locations(freezer_id, ids)` (liste complète exigée).
 - Réglages : `set_category_duration(category, days, kind?)`, `add/remove_favorite`, `refresh_off_db`.
 - `move_item` avec `qty` inférieure à la quantité sépare la ligne : `qty` unités passent dans une nouvelle ligne (mêmes champs, nouvel id, règles de changement d'appareil ci-dessus), le reste ne bouge pas. Refusé si `qty` dépasse la quantité ou si la destination est l'emplacement actuel. Le service renvoie `{id}` de la ligne déplacée. Le déplacement n'est pas journalisé et pas annulable.
-- Réponses de service : `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` ; `consume_item` renvoie `{remaining, event_id}` ; `open_item` renvoie `{id, event_id}`.
+- Réponses de service : `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` ; `consume_item` renvoie `{remaining, event_id}`.
 - `add_favorite` ne crée pas de doublon (même nom et même marque, casse ignorée) : il renvoie l'id du favori existant.
 - `remove_freezer` est refusé s'il reste des produits sans `move_to_freezer_id` (`move_to_location_id` optionnel). `remove_location` accepte les mêmes champs ; sans eux, ses produits passent « sans tiroir ». Le dernier congélateur est insuppressible.
 
@@ -89,7 +88,7 @@ Entrée « Appareils » dans la barre latérale (`/fridge-manager`), JS natif sa
 - **Paramètres** (⚙) : base OFF ; un écran par appareil (nom, type modifiable si vide, emplacements enregistrés à la sortie du champ, ordre par ↑↓) ; création d'un appareil : type, nom, N emplacements « Tiroir 1…N » ou « Étagère 1…N » ; écran des durées (deux sections, congélateur et réfrigérateur ; pastille « Modifiée », retour au défaut) ; écran des favoris (vignette, suppression ✕ avec toast « Annuler » qui recrée le favori, pas de renommage).
 - **Suppression d'un emplacement ou appareil non vide** : feuille de choix, produits « sans tiroir/étagère » (par défaut pour un emplacement) ou déplacés vers un autre emplacement ou appareil ; un avertissement signale le recalcul des dates quand le type change.
 - **Validation d'une action** : ajouter, modifier ou déplacer un produit ramène à la page principale et affiche un toast de confirmation de 5 s (sans bouton « Annuler » : ces actions n'ont pas d'annulation). Le retour revient au premier écran de l'historique du panneau.
-- **Ouvrir** (détail d'un produit au frigo non ouvert) : quantité à ouvrir, « à consommer sous N jours » (3 par défaut, `OPEN_DAYS`), aperçu de la nouvelle date d'expiration ; ramène à la page principale avec un toast annulable (`undo_open`). Le détail affiche « Ouvert le » et « Décongelé » ; la liste ajoute « Ouvert » et « Décongelé » sous le nom ; le journal affiche « Ouvert ».
+- **Décongelé** : le détail affiche « Décongelé » et la liste l'ajoute sous le nom ; l'écran Déplacer avertit avant la recongélation.
 - **Libellés par type** : « Tiroir » / « Congelé le » au congélateur, « Étagère » / « Rangé le » au frigo ; le seuil « à consommer » et les durées affichées dans le formulaire suivent le type de l'appareil choisi.
 - **Navigation** : chaque changement d'écran ajoute une entrée à l'historique du navigateur ; ← et le retour système reviennent à l'écran précédent. Le brouillon d'un formulaire est abandonné au retour, sans confirmation.
 - **Rendu** : un envoi du serveur ne redessine pas l'écran tant qu'un champ a le focus.
@@ -97,7 +96,7 @@ Entrée « Appareils » dans la barre latérale (`/fridge-manager`), JS natif sa
 
 ## Historique
 
-- Journal `history` dans l'inventaire (`.storage`) : un événement par ajout (`added`), consommation (`consumed`, y compris l'unité qui vide le produit), suppression manuelle (`removed`), ouverture (`opened`) ou changement de quantité par `update_item` (`adjusted`, `qty` signée).
+- Journal `history` dans l'inventaire (`.storage`) : un événement par ajout (`added`), consommation (`consumed`, y compris l'unité qui vide le produit), suppression manuelle (`removed`) ou changement de quantité par `update_item` (`adjusted`, `qty` signée).
 - Champs : `id`, `item_id`, date UTC, nom, marque, quantité, unité, congélateur (les produits supprimés disparaissent de l'inventaire, le journal garde le nom). Borné aux 2000 derniers événements.
 - Annulation : `undo_consume(event_id)` rend la quantité au produit s'il existe encore (état courant conservé), sinon le recrée avec son id d'origine (copie stockée dans l'événement quand la consommation l'a vidé), puis retire l'événement.
   - Refusée si l'événement est inconnu ou déjà annulé, si le produit a été supprimé après une consommation partielle, ou si son congélateur n'existe plus (un tiroir supprimé devient « sans tiroir »).
