@@ -39,6 +39,11 @@ def _consume(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
     return {"remaining": remaining, "event_id": event_id}
 
 
+def _open_item(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
+    item_id, event_id = inv.open_item(d["item_id"], d["days"], d["qty"], today=dt_util.now().date())
+    return {"id": item_id, "event_id": event_id}
+
+
 def _move_item(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
     # date locale HA, pas celle du serveur ; l'id est celui de la ligne déplacée (nouveau si la ligne a été séparée)
     return {"id": inv.move_item(d["item_id"], d["freezer_id"], d.get("location_id"), today=dt_util.now().date(), qty=d.get("qty"))}
@@ -83,6 +88,11 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
         vol.Schema({vol.Required("item_id"): _ID, vol.Optional("amount", default=1): _QTY}),
         _consume,
     ),
+    "open_item": (
+        vol.Schema({vol.Required("item_id"): _ID, vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)), vol.Optional("qty", default=1): _QTY}),
+        _open_item,
+    ),
+    "undo_open": (vol.Schema({vol.Required("event_id"): _ID}), lambda inv, d: inv.undo_open(d["event_id"])),
     "undo_consume": (vol.Schema({vol.Required("event_id"): _ID}), lambda inv, d: inv.undo_consume(d["event_id"])),
     "remove_item": (vol.Schema({vol.Required("item_id"): _ID}), lambda inv, d: inv.remove_item(d["item_id"])),
     "move_item": (
