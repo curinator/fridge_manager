@@ -73,6 +73,7 @@ Entrée « Congélateurs » dans la barre latérale (`/fridge-manager`), JS nati
   - Annulation par toast (5 s) pour : favoris, suppression d'un produit (recrée le produit sous un nouvel id), consommation, renommage, durée enregistrée.
   - Plusieurs consommations rapprochées partagent un seul toast.
 - **Ajout** : recherche OFF avec autocomplétion (250 ms après la dernière frappe, ≥ 2 caractères) ; le ✕ à côté du champ efface la recherche et les résultats.
+  - Le champ Nom propose les favoris puis Ciqual (pas OFF), même délai. Le bouton « Retirer l'image » (formulaire d'ajout, de modification et de duplication) supprime l'image d'une suggestion erronée ; en modification, l'image du produit est effacée à l'enregistrement.
   - Les favoris correspondants (même tolérance que le filtre, 5 au plus) passent en premier, marqués ★, et masquent les doublons OFF.
   - Le champ « Nom » propose aussi les favoris dès la première lettre (ajout seulement, pas à la modification) ; un ✕ ou Échap masque ces suggestions.
 - **Paramètres** (⚙) : base OFF ; un écran par congélateur (nom et tiroirs enregistrés à la sortie du champ, ordre par ↑↓, création avec N tiroirs « Tiroir 1…N ») ; écran des durées (pastille « Modifiée », retour au défaut) ; écran des favoris (vignette, suppression ✕ avec toast « Annuler » qui recrée le favori, pas de renommage).
