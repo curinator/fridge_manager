@@ -86,7 +86,7 @@ button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align
 .qty .q{width:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
 .qty .q .ki{color:var(--secondary-text-color);margin-bottom:2px}.qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
 .qty button{width:48px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
-.qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard .qb{flex:none;display:flex;flex-direction:column;gap:8px}.qcard button{min-height:48px;padding:0 20px;font-size:16px;font-weight:600}
+.qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard .qb{flex:none;display:flex;flex-direction:column;gap:8px}.qcard{background:color-mix(in srgb,var(--primary-color) 14%,var(--card-background-color))}.qcard>div>.s:first-child{font-size:15px;font-weight:600;color:var(--primary-text-color);margin-bottom:4px}.qcard button{min-height:56px;padding:0 20px;font-size:17px;font-weight:700;border-radius:12px}
 .big{font-size:48px;font-weight:700;line-height:1}
 .kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--divider-color)}.kv:first-child{border-top:0}.kv .chip{margin:0 0 0 8px}
 .acts{display:flex;flex-direction:column;gap:10px}.acts button{min-height:48px;font-size:16px;font-weight:500}
@@ -240,9 +240,9 @@ class FridgeManagerPanel extends HTMLElement {
     const fav = !!this._favOf(s, i);
     return `${this._photo(i.image)}<div class="row" style="align-items:flex-start"><div style="min-width:0"><h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div></div>
       <button class="star ${fav ? "on" : ""}" data-a="favtoggle" data-id="${i.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}">${fav ? "★" : "☆"}</button></div>
-      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button class="sec" data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
+      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
       <div class="card" style="padding:0">${kv("Appareil", esc(name(s.freezers, i.freezer_id)))}${kv(K(s, i.freezer_id).Loc, esc(name(s.locations, i.location_id)))}${kv(K(s, i.freezer_id).stored, frDate(i.frozen_on))}${i.thawed ? kv("Décongelé", "Ne pas recongeler") : ""}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
-      <div class="acts"><button data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="mvopen" data-id="${i.id}">Déplacer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
+      <div class="acts"><button class="sec" data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="mvopen" data-id="${i.id}">Déplacer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
   }
 
   // Déplacer tout ou partie d'un produit (qty < quantité : la ligne est séparée côté serveur)
