@@ -8,6 +8,9 @@ const KINDS = {
   freezer: { name: "congélateur", Name: "Congélateur", loc: "tiroir", Loc: "Tiroir", theLoc: "le tiroir", thisLoc: "ce tiroir", newLoc: "Nouveau tiroir", addLoc: "Ajouter le tiroir", stored: "Congelé le" },
   fridge: { name: "réfrigérateur", Name: "Réfrigérateur", loc: "étagère", Loc: "Étagère", theLoc: "l'étagère", thisLoc: "cette étagère", newLoc: "Nouvelle étagère", addLoc: "Ajouter l'étagère", stored: "Rangé le" },
 };
+// Icônes par type : flocon (congélateur), porte de frigo ; la teinte (--kc) ne porte jamais seule la distinction
+const svg = (d, n) => `<svg class="ki" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const KICON = { freezer: (n = 22) => svg('<path d="M12 2v20M4.2 7l15.6 10M4.2 17L19.8 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>', n), fridge: (n = 22) => svg('<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M5 10h14M9 6v1.5M9 13v3"/>', n) };
 const kindOf = (s, fid) => (s.freezers.find((f) => f.id === fid)?.kind === "fridge" ? "fridge" : "freezer");
 const K = (s, fid) => KINDS[kindOf(s, fid)];
 const thr = (s, fid) => (kindOf(s, fid) === "fridge" ? s.fridge_threshold_days : s.threshold_days);
@@ -62,7 +65,7 @@ header button{min-width:44px;min-height:44px;color:inherit;background:color-mix(
 .sg img{width:40px;height:40px;object-fit:cover;border-radius:6px;flex:none}.sg .tx{display:flex;flex-direction:column;min-width:0}.t1{font-weight:600}.t2{font-size:13px;color:var(--secondary-text-color)}.t3{font-size:12px;color:var(--secondary-text-color)}.starm{color:#ffc107;margin-right:4px}.bar{height:6px;border-radius:3px;background:var(--divider-color,#444);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--primary-color);transition:width .5s}.star{width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--secondary-text-color);font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center}.star.on{color:#ffc107}.fltr{margin-bottom:8px}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
-.fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
+.kc{--kc:#6db7f5}.kc.fridge{--kc:#8ee6c0}.fzh{background:color-mix(in srgb,var(--kc) 16%,var(--card-background-color))}.fzh .ki{color:var(--kc);flex:none}.fzh .kt{color:var(--secondary-text-color)}.tabs .ki{color:var(--kc,currentColor);vertical-align:-3px;margin-right:6px}.fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
 button.dr{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-radius:0;background:var(--secondary-background-color);color:var(--primary-text-color);text-align:left;font-weight:500;border-top:1px solid var(--divider-color)}
 .dr .cnt{font-size:12px;font-weight:400;padding:2px 10px;border-radius:10px;background:var(--divider-color)}
 .dr .arr{transition:transform .15s}.dr.shut .arr{transform:rotate(-90deg)}
@@ -179,7 +182,7 @@ class FridgeManagerPanel extends HTMLElement {
   }
 
   _list(s) {
-    const tabs = [{ id: "all", name: "Tous" }, ...s.freezers].map((f) => `<button class="sec ${this.freezer === f.id ? "on" : ""}" data-a="fz" data-id="${f.id}">${esc(f.name)}</button>`).join("");
+    const tabs = [{ id: "all", name: "Tous" }, ...s.freezers].map((f) => `<button class="sec ${this.freezer === f.id ? "on" : ""}" data-a="fz" data-id="${f.id}">${f.id !== "all" ? `<span class="kc ${kindOf(s, f.id)}">${KICON[kindOf(s, f.id)](16)}</span>` : ""}${esc(f.name)}</button>`).join("");
     return `<div class="row fltr"><input id="flt" type="search" placeholder="Filtrer les produits" aria-label="Filtrer les produits" value="${esc(this.flt)}"><button class="ib sec" id="fltreset" data-a="fltreset" aria-label="Réinitialiser le filtre" ${this._filtered() ? "" : "hidden"}>✕</button></div><div class="tabs">${tabs}</div><div id="lst">${this._cards(s)}</div>`;
   }
 
@@ -202,7 +205,8 @@ class FridgeManagerPanel extends HTMLElement {
         const shut = this.closed.has(g.id) && !toks.length; // un filtre actif déplie tout
         return `<button class="dr ${shut ? "shut" : ""}" data-a="tgl" data-id="${g.id}" aria-expanded="${!shut}"><span class="arr">▾</span><span style="flex:1">${esc(g.name)}</span><span class="cnt">${g.items.length}</span></button>${shut ? "" : g.items.map((i) => this._row(i, s)).join("")}`;
       }).join("");
-      return `<section class="fz"><div class="fzh"><div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="s">${items.length} produit${items.length > 1 ? "s" : ""}</div></div>${urgent ? `<span class="chip soon">${urgent} à consommer</span>` : ""}</div>${drawers || '<div class="empty">Vide.</div>'}</section>`;
+      const kd = kindOf(s, f.id);
+      return `<section class="fz kc ${kd}"><div class="fzh">${KICON[kd](24)}<div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="s kt">${K(s, f.id).Name} · ${items.length} produit${items.length > 1 ? "s" : ""}</div></div>${urgent ? `<span class="chip soon">${urgent} à consommer</span>` : ""}</div>${drawers || '<div class="empty">Vide.</div>'}</section>`;
     }).join("");
     if (!s.items.length) return '<div class="empty">Aucun produit.</div>';
     return cards.trim() ? cards : '<div class="empty">Aucun résultat.</div>';
