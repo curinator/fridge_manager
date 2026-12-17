@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
-from . import offdb
+from . import ciqual, offdb
 from .const import OFF_DB_FILE, OFF_MAX_AGE_DAYS, SIGNAL_UPDATED, STORAGE_KEY, STORAGE_VERSION
 from .inventory import Inventory
 
@@ -77,8 +77,12 @@ class Manager:
             self.off = {**self.off, "progress": progress}
             self._notify()
 
-    async def async_search_off(self, query: str) -> list[dict[str, Any]]:
-        return await self.hass.async_add_executor_job(offdb.search, self.off_path, query)
+    async def async_search(self, query: str, ciqual_only: bool = False) -> list[dict[str, Any]]:
+        """Aliments frais Ciqual d'abord (intégrés), puis produits Open Food Facts (si la base est installée et non exclue)."""
+        def run() -> list[dict[str, Any]]:
+            return ciqual.search_with(query, lambda q: offdb.search(self.off_path, q), ciqual_only)
+
+        return await self.hass.async_add_executor_job(run)
 
     def off_is_stale(self) -> bool:
         """Vrai si la base existe mais date de plus de OFF_MAX_AGE_DAYS (le premier téléchargement reste manuel)."""

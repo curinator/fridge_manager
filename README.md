@@ -1,6 +1,6 @@
 # Fridge Manager
 
-Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congélateurs. Licence MIT (`LICENSE`) ; les données Open Food Facts restent sous ODbL (voir plus bas).
+Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congélateurs. Licence MIT (`LICENSE`) ; les données Open Food Facts restent sous ODbL et la table Ciqual sous CC BY 4.0 (voir plus bas).
 
 - Version 0.1.0. HA 2024.12 minimum (`hacs.json`).
 - À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
@@ -33,8 +33,16 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 - `fridge_manager/list` : état complet.
 - `fridge_manager/subscribe` : état complet poussé à chaque changement et à minuit (heure HA, pour les statuts de péremption).
-- `fridge_manager/search` : recherche OFF.
+- `fridge_manager/search` : aliments frais Ciqual (5 max, en premier) puis produits OFF ; `ciqual_only: true` exclut OFF (autocomplétion du champ Nom).
 - `fridge_manager/history` : `limit` (200 par défaut, 2000 max), non inclus dans `subscribe`.
+
+## Aliments frais (Ciqual)
+
+- `custom_components/fridge_manager/ciqual.json` : 182 fruits et légumes frais (libellés « cru ») extraits de la table Ciqual 2025 de l'Anses, livrés avec l'intégration (aucun téléchargement, disponibles sans la base OFF).
+- Catégorie (`fruits` ou `legumes`) tirée du sous-groupe Ciqual ; une variante par nom (« Pomme, chair et peau, crue » → « Pomme »). Les aliments cuits, surgelés, en conserve, séchés ou transformés sont écartés. Pas de marque. Image : emoji (pour la plupart des aliments) rendu en SVG `data:` par la police du système, donc aucun fichier tiers embarqué et un rendu variable selon l'appareil ; les autres gardent l'icône de la catégorie. Le champ `emoji` est posé par `tools/build_ciqual.py` (table de motifs, emoji Unicode <= 13).
+- Recherche : sans accents ni casse, chaque mot de la requête doit préfixer un mot du nom ; nom commençant par la requête d'abord, puis le plus court.
+- Régénération : `python3 tools/build_ciqual.py [alim.xml]` (version épinglée : Zenodo 17550133, 2025-11-03).
+- Données © Anses, Table Ciqual 2025, licence CC BY 4.0 (citation obligatoire).
 
 ## Base Open Food Facts (locale)
 

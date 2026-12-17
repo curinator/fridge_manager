@@ -59,11 +59,11 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     push()
 
 
-@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/search", vol.Required("query"): str})
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/search", vol.Required("query"): str, vol.Optional("ciqual_only", default=False): bool})
 @websocket_api.async_response
 async def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     if (manager := _manager(hass, connection, msg)) is not None:
-        connection.send_result(msg["id"], await manager.async_search_off(msg["query"]))
+        connection.send_result(msg["id"], await manager.async_search(msg["query"], msg["ciqual_only"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "fridge_manager/history", vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=2000))})
