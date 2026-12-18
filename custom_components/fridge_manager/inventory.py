@@ -38,7 +38,8 @@ FRIDGE_THRESHOLD_DAYS = 2  # seuil « bientôt périmé » des frigos (celui des
 DEFAULT_CATEGORY = "autre"
 DEFAULT_UNIT = "unité"
 DEFAULT_FREEZER_NAME = "Congélateur"
-TWIN_KEY = ("name", "brand", "category", "unit", "freezer_id", "location_id", "frozen_on", "expires_on", "thawed")  # deux lignes égales sur ces champs sont fusionnées
+TWIN_KEY = ("name", "brand", "category", "unit", "freezer_id", "location_id", "frozen_on", "expires_on", "thawed", "left")  # deux lignes égales sur ces champs sont fusionnées (sauf les lignes entamées : voir _merge_into_twin)
+QUARTS = 4  # une unité pleine = 4 quarts ; `left` (1..3) = quarts restants d'une unité entamée, absent = pleine
 HISTORY_MAX = 2000  # shortcut: journal borné aux 2000 derniers événements, à relever ou archiver si on veut un historique complet
 
 
@@ -73,6 +74,12 @@ def _clean_unit(value: Any) -> str:
 def _check_qty(value: Any, field: str = "qty") -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise InventoryError(f"{field}: entier >= 1 attendu")
+    return value
+
+
+def _check_quarters(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value < QUARTS:
+        raise InventoryError(f"{field}: entier entre 1 et {QUARTS - 1} (quarts) attendu")
     return value
 
 
@@ -231,8 +238,9 @@ class Inventory:
             self.data[key][category] = days
 
     # --- journal ---
-    def _log(self, event: str, item: dict[str, Any], qty: int) -> dict[str, Any]:
-        """Ajoute un événement ; `qty` est signée pour `adjusted`. Retourne l'événement."""
+    def _log(self, event: str, item: dict[str, Any], qty: int, portion: int | None = None) -> dict[str, Any]:
+        """Ajoute un événement ; `qty` est signée pour `adjusted`. `portion` (quarts) : part d'une unité entamée.
+        Retourne l'événement."""
         h = self.data["history"]
         ev = {
                 "id": _new_id(),
@@ -245,6 +253,8 @@ class Inventory:
                 "unit": item.get("unit", DEFAULT_UNIT),
                 "freezer_id": item["freezer_id"],
         }
+        if portion is not None:
+            ev["portion"] = portion
         h.append(ev)
         del h[:-HISTORY_MAX]
         return ev
@@ -267,6 +277,7 @@ class Inventory:
         expires_on: date | str | None = None,
         brand: str = "",
         image: str = "",
+        left: int | None = None,
     ) -> str:
         name = _clean_name(name)
         fid = freezer_id or self.data["freezers"][0]["id"]
@@ -274,6 +285,10 @@ class Inventory:
         self._check_location(fid, location_id)
         self._check_category(category)
         _check_qty(qty)
+        if left is not None:
+            _check_quarters(left, "left")
+            if qty != 1:
+                raise InventoryError("left: une unité entamée a une quantité de 1")
         frozen = _to_date(frozen_on, "frozen_on")
         expires = _to_date(expires_on, "expires_on") if expires_on else frozen + timedelta(days=self.duration(category, self.kind_of(fid)))
         iid = _new_id()
@@ -292,12 +307,14 @@ class Inventory:
                 "location_id": location_id or None,
             }
         )
-        self._log("added", self.data["items"][-1], qty)
+        if left is not None:
+            self.data["items"][-1]["left"] = left
+        self._log("added", self.data["items"][-1], qty, left)
         return self._merge_into_twin(self.data["items"][-1])
 
     def update_item(self, item_id: str, **fields: Any) -> None:
         item = self.item(item_id)
-        old_qty = item["qty"]
+        old_qty, old_left = item["qty"], item.get("left", QUARTS)
         new = dict(item)
         for key, value in fields.items():
             if value is None:
@@ -312,6 +329,8 @@ class Inventory:
                 new[key] = _check_qty(value)
             elif key == "unit":
                 new[key] = _clean_unit(value)
+            elif key == "left":
+                new[key] = _check_quarters(value, "left")
             elif key in ("frozen_on", "expires_on"):
                 new[key] = _to_date(value, key).isoformat()
             elif key == "location_id":
@@ -319,9 +338,13 @@ class Inventory:
                 new[key] = value or None
             else:
                 raise InventoryError(f"champ inconnu: {key}")
+        if new.get("left") and new["qty"] != 1:
+            raise InventoryError("qty: une unité entamée a une quantité de 1")
         item.update(new)
         if item["qty"] != old_qty:
             self._log("adjusted", item, item["qty"] - old_qty)
+        if item.get("left", QUARTS) != old_left:
+            self._log("adjusted", item, 0, item["left"] - old_left)  # portion signée, en quarts
 
     def move_item(
         self, item_id: str, freezer_id: str, location_id: str | None = None, today: date | None = None, qty: int | None = None
@@ -362,6 +385,8 @@ class Inventory:
     def _merge_into_twin(self, item: dict[str, Any]) -> str:
         """Si une autre ligne est identique (TWIN_KEY), y ajoute la quantité et supprime `item`, l'historique pointant
         alors vers la ligne conservée. Retourne l'id de la ligne qui subsiste."""
+        if item.get("left"):
+            return item["id"]  # deux unités entamées égales sur TWIN_KEY ne sont pas « 2 » unités : jamais fusionnées
         key = _twin_key(item)
         twin = next((o for o in self.data["items"] if o is not item and _twin_key(o) == key), None)
         if twin is None:
@@ -373,10 +398,20 @@ class Inventory:
                 e["item_id"] = twin["id"]
         return twin["id"]
 
-    def consume_item(self, item_id: str, amount: int = 1) -> tuple[int, str]:
-        """Décrémente la quantité ; supprime le produit à 0. Retourne (quantité restante, id de l'événement)."""
+    def consume_item(self, item_id: str, amount: int = 1, portion: int | None = None) -> tuple[int, str]:
+        """Décrémente la quantité ; supprime le produit à 0. `portion` (1..3 quarts) consomme une part d'une unité :
+        sur une ligne de plusieurs unités, une ligne d'une unité entamée est séparée. Sur une ligne entamée, `amount=1`
+        consomme tout le reste. Retourne (quantité restante, id de l'événement) ; l'événement porte l'id de la ligne touchée."""
         item = self.item(item_id)
+        if portion is not None:
+            if amount != 1:
+                raise InventoryError("portion et amount s'excluent")
+            return self._consume_portion(item, _check_quarters(portion, "portion"))
         _check_qty(amount, "amount")
+        if item.get("left"):
+            if amount > 1:
+                raise InventoryError("quantité insuffisante (1 restant)")
+            return self._consume_portion(item, item["left"])
         if amount > item["qty"]:
             raise InventoryError(f"quantité insuffisante ({item['qty']} restant)")
         ev = self._log("consumed", item, amount)
@@ -386,17 +421,47 @@ class Inventory:
             self._drop(item_id)
         return item["qty"], ev["id"]
 
+    def _consume_portion(self, item: dict[str, Any], portion: int) -> tuple[int, str]:
+        left = item.get("left", QUARTS)
+        if portion > left:
+            raise InventoryError(f"part supérieure au reste ({left}/{QUARTS})")
+        rest = item["qty"]
+        if rest > 1:  # unité pleine prise dans une ligne de plusieurs : elle devient une ligne à part
+            part = {**item, "id": _new_id(), "qty": 1}
+            item["qty"] = rest = rest - 1
+            self.data["items"].append(part)
+            item = part
+        ev = self._log("consumed", item, 1, portion)
+        if portion == left:
+            ev["item"] = {k: v for k, v in item.items() if k != "left"}  # recréée à l'annulation avec left = portion
+            self._drop(item["id"])
+            return 0, ev["id"]
+        item["left"] = left - portion
+        return rest, ev["id"]
+
     def undo_consume(self, event_id: str) -> None:
         """Annule une consommation : rend la quantité (au produit s'il existe, sinon en le recréant) et retire l'événement."""
         h = self.data["history"]
         ev = next((e for e in h if e["id"] == event_id and e["event"] == "consumed"), None)
         if ev is None:
             raise InventoryError("événement inconnu ou déjà annulé")
+        portion = ev.get("portion")
         item = next((i for i in self.data["items"] if i["id"] == ev["item_id"]), None)
-        if item is not None:
+        if item is not None and portion:
+            left = item.get("left", QUARTS) + portion
+            if left > QUARTS:
+                raise InventoryError("annulation impossible : l'unité est déjà pleine")
+            if left == QUARTS:
+                item.pop("left", None)
+            else:
+                item["left"] = left
+            self._merge_into_twin(item)  # redevenue pleine : rejoint sa ligne d'origine
+        elif item is not None:
             item["qty"] += ev["qty"]
         elif "item" in ev:
             snap = {**ev["item"], "qty": ev["qty"]}
+            if portion:
+                snap["left"] = portion
             if not any(f["id"] == snap["freezer_id"] for f in self.data["freezers"]):
                 raise InventoryError("le congélateur du produit a été supprimé")
             if snap.get("location_id") and not any(l["id"] == snap["location_id"] for l in self.data["locations"]):
@@ -409,7 +474,7 @@ class Inventory:
 
     def remove_item(self, item_id: str) -> None:
         item = self.item(item_id)
-        self._log("removed", item, item["qty"])
+        self._log("removed", item, item["qty"], item.get("left"))
         self._drop(item_id)
 
     def _drop(self, item_id: str) -> None:

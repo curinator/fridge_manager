@@ -17,6 +17,7 @@ const thr = (s, fid) => (kindOf(s, fid) === "fridge" ? s.fridge_threshold_days :
 const CAT_ICONS = { viande: "🥩", volaille: "🍗", poisson: "🐟", legumes: "🥦", fruits: "🍎", plats_cuisines: "🍲", pain: "🍞", produits_laitiers: "🧀", glaces: "🍦", autre: "📦" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unitOf = (i) => { const u = i.unit || "unité"; return i.qty > 1 && !/[sx]$/.test(u) ? u + "s" : u; };
+const QF = { 1: "¼", 2: "½", 3: "¾" }; // quarts d'unité (`left` restant, `portion` consommée)
 const frDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 // Icône d'unité (texte libre côté données) : correspondance sur le mot sans accent ni pluriel, repli neutre
 const UNIT_ICONS = {
@@ -225,9 +226,9 @@ class FridgeManagerPanel extends HTMLElement {
     const cls = d < 0 ? "over" : d <= thr(s, i.freezer_id) ? "soon" : "exp";
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
     const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${CAT_ICONS[i.category] || CAT_ICONS.autre}</span>`;
-    const meta = [i.brand, CAT_LABELS[i.category], i.thawed ? "Décongelé" : ""].filter(Boolean).join(" · ");
+    const meta = [i.brand, CAT_LABELS[i.category], i.left ? "Entamé" : "", i.thawed ? "Décongelé" : ""].filter(Boolean).join(" · ");
     return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
-      <div class="qty"><div class="q">${unitIcon(i.unit)}<b>${i.qty}</b><span>${esc(unitOf(i))}</span></div><button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button></div></div>`;
+      <div class="qty"><div class="q">${unitIcon(i.unit)}<b>${i.left ? QF[i.left] : i.qty}</b><span>${esc(unitOf(i))}</span></div>${i.left ? `<button style="font-size:14px" data-a="use" data-id="${i.id}" aria-label="Terminer ce qui reste">Finir</button>` : `<button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button>`}</div></div>`;
   }
 
   _detail(s) {
@@ -240,7 +241,10 @@ class FridgeManagerPanel extends HTMLElement {
     const fav = !!this._favOf(s, i);
     return `${this._photo(i.image)}<div class="row" style="align-items:flex-start"><div style="min-width:0"><h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div></div>
       <button class="star ${fav ? "on" : ""}" data-a="favtoggle" data-id="${i.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}">${fav ? "★" : "☆"}</button></div>
-      <div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>
+      ${i.left
+        ? `<div class="card qcard"><div><div class="s">Reste dans l'unité</div><span class="big">${QF[i.left]}</span> <span class="s">${esc(unitOf(i))}</span><div class="bar"><i style="width:${i.left * 25}%"></i></div></div><div class="qb"><button data-a="use" data-id="${i.id}">Tout finir</button></div></div>`
+        : `<div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>`}
+      <div class="card"><div class="s" style="margin-bottom:8px">${i.left ? "Consommer une part" : "Entamer une unité : part consommée"}</div><div class="row">${[1, 2, 3].filter((q) => q < (i.left || 4)).map((q) => `<button class="sec" style="flex:1;min-height:56px;font-size:22px;font-weight:700" data-a="part" data-q="${q}" data-id="${i.id}" aria-label="Consommer ${QF[q]}">−${QF[q]}</button>`).join("")}</div></div>
       <div class="card" style="padding:0">${kv("Appareil", esc(name(s.freezers, i.freezer_id)))}${kv(K(s, i.freezer_id).Loc, esc(name(s.locations, i.location_id)))}${kv(K(s, i.freezer_id).stored, frDate(i.frozen_on))}${i.thawed ? kv("Décongelé", "Ne pas recongeler") : ""}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
       <div class="acts"><button class="sec" data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="mvopen" data-id="${i.id}">Déplacer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
   }
@@ -254,7 +258,7 @@ class FridgeManagerPanel extends HTMLElement {
     const from = kindOf(s, i.freezer_id), to = kindOf(s, fz);
     const note = from === to ? "" : to === "fridge" ? "Décongélation : l'expiration est ramenée à 2 jours au plus." : `${i.thawed ? "Attention : ce produit a déjà été décongelé, la recongélation est déconseillée. " : ""}Congélation : la date de congélation repart d'aujourd'hui, avec la durée du congélateur.`;
     const rest = m.qty < i.qty ? `${i.qty - m.qty} ${esc(unitOf(i))} restent à leur place.` : "";
-    return `<h2 style="font-size:20px;margin:4px 0">${esc(i.name)}</h2><div class="s">${i.qty} ${esc(unitOf(i))} · ${esc(s.freezers.find((f) => f.id === i.freezer_id)?.name ?? "")}</div>
+    return `<h2 style="font-size:20px;margin:4px 0">${esc(i.name)}</h2><div class="s">${i.left ? QF[i.left] : i.qty} ${esc(unitOf(i))} · ${esc(s.freezers.find((f) => f.id === i.freezer_id)?.name ?? "")}</div>
       <label for="mvqty">Quantité à déplacer</label><div class="step"><button type="button" class="sec" data-a="mvminus" aria-label="Retirer 1">−</button><input id="mvqty" type="number" min="1" max="${i.qty}" value="${m.qty}"><button type="button" class="sec" data-a="mvplus" aria-label="Ajouter 1">+</button></div>
       <div class="row frm"><div><label for="mvfz">Appareil</label><select id="mvfz">${fzOpts}</select></div><div><label for="mvloc">${K1.Loc}</label><select id="mvloc">${locOpts}</select></div></div>
       ${rest || note ? `<p class="s">${[rest, note].filter(Boolean).join(" ")}</p>` : ""}
@@ -275,11 +279,11 @@ class FridgeManagerPanel extends HTMLElement {
     return this.history.map((e) => {
       const t = new Date(e.ts), d = t.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
       let [sign, label, cls] = kind[e.event] || ["", e.event, ""];
-      if (e.event === "adjusted") { sign = e.qty > 0 ? "+" : "−"; cls = e.qty > 0 ? "exp" : "soon"; }
-      const n = Math.abs(e.qty);
+      if (e.event === "adjusted") { const up = (e.portion ?? e.qty) > 0; sign = up ? "+" : "−"; cls = up ? "exp" : "soon"; }
+      const n = e.portion ? QF[Math.abs(e.portion)] : Math.abs(e.qty);
       const head = d !== day ? `<h2 style="text-transform:capitalize">${esc(d)}</h2>` : "";
       day = d;
-      const unit = esc(unitOf({ qty: n, unit: e.unit }));
+      const unit = esc(unitOf({ qty: e.portion ? 1 : n, unit: e.unit }));
       return `${head}<div class="card it" style="border-top:0"><span class="${cls}" style="font-size:20px;font-weight:700;width:28px;text-align:center">${sign}</span>
         <div style="flex:1;min-width:0"><div class="n">${esc(e.name)}</div><div class="s">${label} · ${n} ${unit} · ${esc([e.brand, fz[e.freezer_id]].filter(Boolean).join(" · "))}</div></div>
         <span class="s">${t.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span></div>`;
@@ -334,18 +338,21 @@ class FridgeManagerPanel extends HTMLElement {
   // retour à la page principale : revient au premier écran de l'historique du panneau
   _home() { if (this._depth > 0) history.go(-this._depth); else this._show("list"); }
 
-  async _consume(id) {
+  async _consume(id, portion) {
     const it = this.state.items.find((x) => x.id === id);
-    const res = it && (await this._call("consume_item", { item_id: id }, true));
+    const res = it && (await this._call("consume_item", portion ? { item_id: id, portion } : { item_id: id }, true));
     if (!res) return;
+    if (this.view === "detail" && this.detailId === id && res.id !== id) this.detailId = res.id; // une part séparée d'une ligne de plusieurs : on suit l'unité entamée
     // consommations rapprochées : un seul toast, annulées ensemble (dans l'ordre inverse)
     const t = this.toast?.ids ? this.toast : { ids: [], names: new Set() };
     t.ids.push(res.event_id); t.names.add(it.name);
     const n = t.ids.length;
+    if (portion || it.left) t.parts = true; // fractions : « n consommés » n'aurait plus de sens
     // ordre inverse : annuler une consommation qui a vidé le produit avant les précédentes (sinon « produit supprimé »)
     t.undo = async () => { for (const id of [...t.ids].reverse()) if (!(await this._call("undo_consume", { event_id: id }))) break; };
-    this._notify(t.names.size === 1 ? `${it.name} : ${n} consommé${n > 1 ? "s" : ""}` : `${n} produits consommés`, t.undo);
-    this.toast.ids = t.ids; this.toast.names = t.names;
+    const one = n === 1 && portion ? `${it.name} : ${QF[portion]} consommé` : n === 1 && it.left ? `${it.name} : ${QF[it.left]} consommé` : `${it.name} : ${n} ${t.parts ? "consommations" : n > 1 ? "consommés" : "consommé"}`;
+    this._notify(t.names.size === 1 ? one : `${n} produits consommés`, t.undo);
+    this.toast.ids = t.ids; this.toast.names = t.names; this.toast.parts = t.parts;
   }
 
   async _undo() {
@@ -373,7 +380,7 @@ class FridgeManagerPanel extends HTMLElement {
       <label for="name">Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
       <label for="brand">Marque</label><input id="brand" value="${esc(d.brand)}" placeholder="Optionnel">
       <label for="category">Catégorie</label><select id="category">${catOpts}</select>
-      <div class="row frm"><div><label for="qty">Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1">−</button><input id="qty" type="number" min="1" value="${d.qty || 1}"><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1">+</button></div></div><div style="flex:0 0 120px"><label for="unit">Unité</label><select id="unit">${unitOpts}</select></div></div>
+      <div class="row frm"><div>${d.left ? `<label for="left">Reste dans l'unité</label><select id="left">${[1, 2, 3].map((q) => `<option value="${q}" ${q === d.left ? "selected" : ""}>${QF[q]}</option>`).join("")}</select>` : `<label for="qty">Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1" >−</button><input id="qty" type="number" min="1" value="${d.qty || 1}" ><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1" >+</button></div>`}</div><div style="flex:0 0 120px"><label for="unit">Unité</label><select id="unit">${unitOpts}</select></div></div>
       <h2 class="grp">Stockage</h2>
       <div class="row frm"><div><label for="freezer">Appareil</label><select id="freezer">${fzOpts}</select></div><div><label for="location">${kz.Loc}</label><select id="location">${locOpts}</select></div></div>
       <h2 class="grp">Dates</h2>
@@ -532,7 +539,8 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "go") { this.view = el.dataset.v; this.err = ""; if (this.view === "add" && !this._keepDraft) { this.draft = {}; this.results = null; this.nameSug = []; } this._keepDraft = false; this._rendered = null; this._render(true); }
         else if (a === "fz") { this.freezer = id; this._render(true); }
         else if (a === "use") await this._consume(id);
-        else if (a === "more") { const i = s.items.find((x) => x.id === id); if (i) await this._call("update_item", { item_id: id, qty: i.qty + 1 }); }
+        else if (a === "part") await this._consume(id, Number(el.dataset.q));
+        else if (a === "more") { const i = s.items.find((x) => x.id === id); if (i && !i.left) await this._call("update_item", { item_id: id, qty: i.qty + 1 }); }
         else if (a === "fltreset") { const typing = !!this.flt; this.flt = ""; this.freezer = "all"; this._render(true); if (typing) this.shadowRoot.querySelector("#flt")?.focus(); }
         else if (a === "favdel") {
           const f = s.favorites.find((x) => x.id === id);
@@ -556,12 +564,12 @@ class FridgeManagerPanel extends HTMLElement {
             if (this.view === "detail") this._back("list");
             if (i) { // annuler recrée le produit (nouvel id)
               const data = { name: i.name, category: i.category, qty: i.qty, freezer_id: i.freezer_id, frozen_on: i.frozen_on, expires_on: i.expires_on };
-              for (const k of ["brand", "image", "unit", "location_id"]) if (i[k]) data[k] = i[k];
+              for (const k of ["brand", "image", "unit", "location_id", "left"]) if (i[k]) data[k] = i[k];
               this._notify("Produit supprimé", () => this._call("add_item", data));
             }
           }
         }
-        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
+        else if (a === "edit") { const i = s.items.find((x) => x.id === id); this.draft = { edit_id: id, left: i.left, image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "", frozen_on: i.frozen_on, expires_on: i.expires_on }; this.results = null; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), q: "", name: f.name, brand: f.brand, category: f.category, image: f.image }; this.results = null; this.nameSug = []; this._rendered = null; this._render(true); }
         else if (a === "search") await this._search();
@@ -705,12 +713,13 @@ class FridgeManagerPanel extends HTMLElement {
   }
   _readDraft() {
     const v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
-    return { ...this.draft, q: v("#q") || this.draft.q, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, unit: v("#unit") || undefined, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
+    return { ...this.draft, q: v("#q") || this.draft.q, name: v("#name"), brand: v("#brand"), category: v("#category"), qty: Number(v("#qty")) || 1, ...(this.draft.left ? { left: Number(v("#left")) || this.draft.left } : {}), unit: v("#unit") || undefined, freezer_id: v("#freezer"), location_id: v("#location"), frozen_on: v("#frozen"), expires_on: v("#expires") };
   }
   async _save() {
     const d = this._readDraft();
     if (d.edit_id) {
       const upd = { item_id: d.edit_id, name: d.name, brand: d.brand, category: d.category, qty: d.qty, unit: d.unit, image: d.image || "" }; // "" efface l'image
+      if (d.left) upd.left = d.left;
       if (d.frozen_on) upd.frozen_on = d.frozen_on;
       if (d.expires_on) upd.expires_on = d.expires_on;
       const mv = { item_id: d.edit_id, freezer_id: d.freezer_id };

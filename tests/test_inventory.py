@@ -389,6 +389,150 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual((inv2.kind_of(fr), inv2.duration("viande", "fridge")), ("fridge", 5))
 
 
+    # --- unités entamées (left, en quarts) ---
+    def _lines(self):
+        return sorted(((x["qty"], x.get("left")) for x in self.inv.data["items"]), key=lambda t: (t[0], t[1] or 0))
+
+    def test_portion_on_single_unit_keeps_id(self):
+        i = self.inv.add_item(name="pois", frozen_on=D, qty=1)
+        self.inv.consume_item(i, portion=1)
+        self.assertEqual((self.inv.item(i)["qty"], self.inv.item(i)["left"]), (1, 3))
+        self.assertEqual(self.inv.history()[0]["portion"], 1)
+
+    def test_portion_on_many_units_splits_line(self):
+        i = self.inv.add_item(name="pois", frozen_on=D, qty=3)
+        rest, ev = self.inv.consume_item(i, portion=2)
+        self.assertEqual(rest, 2)
+        self.assertEqual(self._lines(), [(1, 2), (2, None)])
+        ev_item = self.inv.history()[0]["item_id"]
+        self.assertNotEqual(ev_item, i)  # l'événement vise la ligne entamée
+        self.assertEqual(self.inv.item(ev_item)["left"], 2)
+
+    def test_portions_until_empty_removes_line_and_logs_portion(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=3)
+        self.inv.consume_item(i, portion=1)
+        self.assertEqual(self.inv.data["items"], [])
+        self.assertEqual([e.get("portion") for e in self.inv.history()[:2]], [1, 3])
+
+    def test_portion_refused_cases(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        for bad in (0, 4, True, 1.5):
+            with self.assertRaises(InventoryError):
+                self.inv.consume_item(i, portion=bad)
+        with self.assertRaises(InventoryError):
+            self.inv.consume_item(i, amount=2, portion=1)
+        self.inv.consume_item(i, portion=3)  # reste 1/4
+        with self.assertRaises(InventoryError):
+            self.inv.consume_item(i, portion=2)
+        with self.assertRaises(InventoryError):
+            self.inv.consume_item(i, amount=2)
+
+    def test_amount_one_on_started_line_finishes_it(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=1)
+        rest, _ = self.inv.consume_item(i)
+        self.assertEqual(rest, 0)
+        self.assertEqual(self.inv.history()[0]["portion"], 3)  # le reste réellement consommé, pas « 1 sachet »
+
+    def test_started_lines_never_merge(self):
+        a = self.inv.add_item(name="pois", frozen_on=D, qty=2)
+        self.inv.consume_item(a, portion=1)
+        self.inv.consume_item(a, portion=1)
+        self.assertEqual(sum(1 for x in self.inv.data["items"] if x.get("left") == 3), 2)
+        self.assertEqual(len(self.inv.data["items"]), 2)
+        self.inv.add_item(name="pois", frozen_on=D, qty=1)  # une unité pleine ne rejoint pas une entamée
+        self.assertEqual(self._lines(), [(1, None), (1, 3), (1, 3)])
+
+    def test_started_lines_not_merged_on_load(self):
+        a = self.inv.add_item(name="pois", frozen_on=D, qty=1, left=2)
+        self.inv.data["items"].append({**self.inv.item(a), "id": "dup"})
+        inv2 = Inventory(json.loads(json.dumps(self.inv.data)))
+        self.assertEqual(len(inv2.data["items"]), 2)
+
+    def test_undo_portion_merges_back_into_origin(self):
+        i = self.inv.add_item(name="pois", frozen_on=D, qty=3)
+        _, ev = self.inv.consume_item(i, portion=1)
+        self.inv.undo_consume(ev)
+        self.assertEqual([(x["id"], x["qty"], x.get("left")) for x in self.inv.data["items"]], [(i, 3, None)])
+        self.assertEqual([e["event"] for e in self.inv.history()], ["added"])
+
+    def test_undo_portion_on_same_line_restores_left(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        _, e1 = self.inv.consume_item(i, portion=1)
+        _, e2 = self.inv.consume_item(i, portion=2)
+        self.inv.undo_consume(e2)
+        self.assertEqual(self.inv.item(i)["left"], 3)
+        self.inv.undo_consume(e1)
+        self.assertNotIn("left", self.inv.item(i))
+
+    def test_undo_finish_recreates_started_line_in_reverse_order(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        _, e1 = self.inv.consume_item(i, portion=1)
+        _, e2 = self.inv.consume_item(i)  # finit les 3/4 restants
+        self.assertEqual(self.inv.data["items"], [])
+        self.inv.undo_consume(e2)
+        self.assertEqual((self.inv.item(i)["qty"], self.inv.item(i)["left"]), (1, 3))
+        self.inv.undo_consume(e1)
+        self.assertEqual((self.inv.item(i)["qty"], self.inv.item(i).get("left")), (1, None))
+
+    def test_undo_portion_refused_when_it_would_overfill(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        _, ev = self.inv.consume_item(i, portion=1)
+        self.inv.item(i)["left"] = 4  # état incohérent forgé : « 4 quarts » alors que 1 a été pris
+        with self.assertRaises(InventoryError):
+            self.inv.undo_consume(ev)
+
+    def test_started_line_quantity_locked(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=1)
+        with self.assertRaises(InventoryError):
+            self.inv.update_item(i, qty=2)
+        self.inv.update_item(i, qty=1, name="petits pois")  # qty 1 : accepté (le panneau l'envoie toujours)
+        with self.assertRaises(InventoryError):
+            self.inv.add_item(name="x", frozen_on=D, qty=2, left=2)
+        with self.assertRaises(InventoryError):
+            self.inv.add_item(name="x", frozen_on=D, left=4)
+
+    def test_update_left_adjusts_and_logs(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=3)  # reste 1/4
+        self.inv.update_item(i, qty=1, left=3)
+        self.assertEqual(self.inv.item(i)["left"], 3)
+        self.assertEqual((self.inv.history()[0]["event"], self.inv.history()[0]["portion"]), ("adjusted", 2))
+        self.inv.update_item(i, left=3)  # inchangé : pas d'événement
+        self.assertEqual(self.inv.history()[0]["event"], "adjusted")
+        self.assertEqual(len([e for e in self.inv.history() if e["event"] == "adjusted"]), 1)
+        for bad in (0, 4, True):
+            with self.assertRaises(InventoryError):
+                self.inv.update_item(i, left=bad)
+        j = self.inv.add_item(name="pois", frozen_on=D, qty=2)
+        with self.assertRaises(InventoryError):
+            self.inv.update_item(j, left=2)  # une ligne de plusieurs unités ne peut pas être entamée par édition
+
+    def test_remove_started_and_readd_keeps_fraction(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=1)
+        self.inv.remove_item(i)
+        self.assertEqual(self.inv.history()[0]["portion"], 3)
+        j = self.inv.add_item(name="pois", frozen_on=D, left=3)  # annulation d'une suppression côté panneau
+        self.assertEqual(self.inv.item(j)["left"], 3)
+
+    def test_move_started_line_keeps_left(self):
+        f2 = self.inv.add_freezer("Congélateur 2")
+        i = self.inv.add_item(name="pois", frozen_on=D, qty=2)
+        _, _ = self.inv.consume_item(i, portion=1)
+        p = self.inv.history()[0]["item_id"]
+        self.assertEqual(self.inv.move_item(p, f2), p)
+        self.assertEqual(self.inv.item(p)["left"], 3)
+
+    def test_roundtrip_keeps_left(self):
+        i = self.inv.add_item(name="pois", frozen_on=D)
+        self.inv.consume_item(i, portion=2)
+        inv2 = Inventory(json.loads(json.dumps(self.inv.data)))
+        self.assertEqual(inv2.item(i)["left"], 2)
+
+
 class VersionTest(unittest.TestCase):
     def test_const_version_matches_manifest(self):
         import json, re

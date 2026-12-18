@@ -18,6 +18,7 @@ _ID = cv.string
 _CATEGORY = vol.In(list(DEFAULT_DURATIONS))
 _KIND = vol.In(list(KINDS))
 _QTY = vol.All(vol.Coerce(int), vol.Range(min=1))
+_QUARTERS = vol.All(vol.Coerce(int), vol.Range(min=1, max=3))  # quarts d'unité : part consommée (portion) ou reste (left)
 
 # nom -> (schéma, fonction(inventory, data) -> dict|None ; un dict est renvoyé comme réponse du service)
 _Fn = Callable[[Inventory, dict[str, Any]], dict[str, Any] | None]
@@ -35,8 +36,10 @@ def _update_item(inv: Inventory, d: dict[str, Any]) -> None:
 
 
 def _consume(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
-    remaining, event_id = inv.consume_item(d["item_id"], d["amount"])
-    return {"remaining": remaining, "event_id": event_id}
+    remaining, event_id = inv.consume_item(d["item_id"], d["amount"], d.get("portion"))
+    # id de la ligne touchée : nouveau quand une part a séparé une unité d'une ligne de plusieurs
+    item_id = next(e["item_id"] for e in reversed(inv.data["history"]) if e["id"] == event_id)
+    return {"remaining": remaining, "event_id": event_id, "id": item_id}
 
 
 def _move_item(inv: Inventory, d: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +61,7 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
                 vol.Optional("expires_on"): cv.date,
                 vol.Optional("brand"): cv.string,
                 vol.Optional("image"): cv.string,
+                vol.Optional("left"): _QUARTERS,
             }
         ),
         _add_item,
@@ -75,12 +79,13 @@ SERVICES: dict[str, tuple[vol.Schema, _Fn]] = {
                 vol.Optional("expires_on"): cv.date,
                 vol.Optional("brand"): cv.string,
                 vol.Optional("image"): cv.string,
+                vol.Optional("left"): _QUARTERS,
             }
         ),
         _update_item,
     ),
     "consume_item": (
-        vol.Schema({vol.Required("item_id"): _ID, vol.Optional("amount", default=1): _QTY}),
+        vol.Schema({vol.Required("item_id"): _ID, vol.Optional("amount", default=1): _QTY, vol.Optional("portion"): _QUARTERS}),
         _consume,
     ),
     "undo_consume": (vol.Schema({vol.Required("event_id"): _ID}), lambda inv, d: inv.undo_consume(d["event_id"])),

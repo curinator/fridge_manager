@@ -30,11 +30,12 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 
 Écriture uniquement par services (`fridge_manager.*`).
 
-- Produits : `add_item`, `update_item`, `consume_item`, `undo_consume`, `remove_item`, `move_item(item_id, freezer_id, location_id?, qty?)`.
+- Produits : `add_item(…, left?)`, `update_item(…, left?)`, `consume_item(item_id, amount?, portion?)`, `undo_consume`, `remove_item`, `move_item(item_id, freezer_id, location_id?, qty?)`.
 - Appareils et emplacements : `add_freezer(name, kind?)`, `update_freezer(freezer_id, name?, kind?)` (au moins un des deux), `remove_freezer`, `add/update/remove_location`, `reorder_freezers(ids)`, `reorder_locations(freezer_id, ids)` (liste complète exigée).
 - Réglages : `set_category_duration(category, days, kind?)`, `add/remove_favorite`, `refresh_off_db`.
 - `move_item` avec `qty` inférieure à la quantité sépare la ligne : `qty` unités passent dans une nouvelle ligne (mêmes champs, nouvel id, règles de changement d'appareil ci-dessus), le reste ne bouge pas. Refusé si `qty` dépasse la quantité ou si la destination est l'emplacement actuel. Le service renvoie `{id}` de la ligne déplacée. Le déplacement n'est pas journalisé et pas annulable.
-- Réponses de service : `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` ; `consume_item` renvoie `{remaining, event_id}`.
+- Réponses de service : `add_item`, `add_freezer`, `add_location`, `add_favorite` renvoient `{id}` ; `consume_item` renvoie `{remaining, event_id, id}` (`id` : ligne touchée, nouvelle quand une part sépare une unité d'une ligne de plusieurs).
+- Unités entamées : `left` (1 à 3 quarts restants, absent = pleine) ne se pose que sur une ligne de quantité 1. `consume_item(portion=1..3)` consomme une part d'une unité ; sur une ligne entamée, `amount` 1 sans `portion` consomme tout le reste. `update_item(left=1..3)` corrige le reste (événement `adjusted` avec `portion` signée) ; la quantité d'une ligne entamée reste 1. Une ligne entamée n'est jamais fusionnée avec une autre ligne, pleine ou entamée.
 - `add_favorite` ne crée pas de doublon (même nom et même marque, casse ignorée) : il renvoie l'id du favori existant.
 - `remove_freezer` est refusé s'il reste des produits sans `move_to_freezer_id` (`move_to_location_id` optionnel). `remove_location` accepte les mêmes champs ; sans eux, ses produits passent « sans tiroir ». Le dernier congélateur est insuppressible.
 
@@ -98,9 +99,9 @@ Entrée « Appareils » dans la barre latérale (`/fridge-manager`), JS natif sa
 
 ## Historique
 
-- Journal `history` dans l'inventaire (`.storage`) : un événement par ajout (`added`), consommation (`consumed`, y compris l'unité qui vide le produit), suppression manuelle (`removed`) ou changement de quantité par `update_item` (`adjusted`, `qty` signée).
+- Journal `history` dans l'inventaire (`.storage`) : un événement par ajout (`added`), consommation (`consumed`, y compris l'unité qui vide le produit), suppression manuelle (`removed`) ou changement de quantité par `update_item` (`adjusted`, `qty` signée). Un événement sur une unité entamée porte `portion` (quarts consommés ou restants à la suppression).
 - Champs : `id`, `item_id`, date UTC, nom, marque, quantité, unité, congélateur (les produits supprimés disparaissent de l'inventaire, le journal garde le nom). Borné aux 2000 derniers événements.
-- Annulation : `undo_consume(event_id)` rend la quantité au produit s'il existe encore (état courant conservé), sinon le recrée avec son id d'origine (copie stockée dans l'événement quand la consommation l'a vidé), puis retire l'événement.
+- Annulation : `undo_consume(event_id)` rend la quantité au produit s'il existe encore (état courant conservé), sinon le recrée avec son id d'origine (copie stockée dans l'événement quand la consommation l'a vidé), puis retire l'événement. Pour une part, l'annulation rend les quarts à la ligne entamée ; une fois pleine, elle rejoint sa ligne d'origine ; si la part avait fini l'unité, la ligne entamée est recréée.
   - Refusée si l'événement est inconnu ou déjà annulé, si le produit a été supprimé après une consommation partielle, ou si son congélateur n'existe plus (un tiroir supprimé devient « sans tiroir »).
   - Le panneau regroupe les consommations rapprochées (moins de 5 s entre deux) dans un seul toast qui les annule toutes, dans l'ordre inverse.
 

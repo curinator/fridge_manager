@@ -10,6 +10,7 @@ add_item:
     expires_on: {selector: {date: {}}}
     brand: {selector: {text: {}}}
     image: {selector: {text: {}}}
+    left: {selector: {number: {min: 1, max: 3, step: 1, mode: box}}}
 update_item:
   fields:
     item_id: {required: true, selector: {text: {}}}
@@ -22,10 +23,12 @@ update_item:
     expires_on: {selector: {date: {}}}
     brand: {selector: {text: {}}}
     image: {selector: {text: {}}}
+    left: {selector: {number: {min: 1, max: 3, step: 1, mode: box}}}
 consume_item:
   fields:
     item_id: {required: true, selector: {text: {}}}
     amount: {selector: {number: {min: 1, mode: box}}}
+    portion: {selector: {number: {min: 1, max: 3, step: 1, mode: box}}}
 undo_consume:
   fields:
     event_id: {required: true, selector: {text: {}}}
