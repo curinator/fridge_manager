@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8">
+<!-- Harnais du test de rendu (test_panel.py) : monte le panneau sur un état simulé, rend chaque vue, écrit le bilan dans #out. -->
+<fridge-manager-panel id="p"></fridge-manager-panel><pre id="out"></pre>
+<script type="module">
+await import("/custom_components/fridge_manager/panel/panel.js");
+const day = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const it = (id, name, category, qty, unit, fz, loc, exp, x = {}) => ({ id, name, brand: "Marque", category, qty, unit, freezer_id: fz, location_id: loc, frozen_on: day(-30), expires_on: day(exp), ...x });
+const state = (items) => ({
+  today: day(0), threshold_days: 30, fridge_threshold_days: 3, favorites: [{ id: "v1", name: "Lait", category: "produits_laitiers" }],
+  durations: { viande: 180 }, default_durations: { viande: 180 }, durations_fridge: { viande: 3 }, default_durations_fridge: { viande: 3 },
+  off: { state: "ready", count: 2100000, updated: day(-2), progress: null },
+  freezers: [{ id: "f1", name: "Congélateur", kind: "freezer" }, { id: "f2", name: "Frigo", kind: "fridge" }],
+  locations: [{ id: "l1", freezer_id: "f1", name: "Tiroir 1" }, { id: "l3", freezer_id: "f2", name: "Étagère 1" }],
+  items,
+});
+const items = [it("a", "Steak", "viande", 4, "unité", "f1", "l1", 12), it("b", "Glace", "glaces", 1, "bac", "f1", "l1", -3, { left: 2 }), it("c", "Yaourt", "produits_laitiers", 6, "unité", "f2", "l3", 2), it("d", "Poulet", "volaille", 1, "unité", "f2", "", 9, { thawed: true })];
+const p = document.getElementById("p");
+p.narrow = true;
+p.hass = { connection: { subscribeMessage: async (cb) => { cb(state(items)); return () => {}; } } };
+await new Promise((r) => setTimeout(r, 200));
+const ts = (h) => new Date(Date.now() - h * 36e5).toISOString();
+const views = [
+  ["list", {}], ["list-filtre", { flt: "steak" }], ["list-sans-resultat", { flt: "zzzz" }], ["detail", { detailId: "a" }], ["detail-entame", { detailId: "b" }],
+  ["move", { detailId: "a", mv: { freezer_id: "f2", location_id: "", qty: 2 } }], ["history", { history: [{ ts: ts(1), event: "consumed", name: "Steak", qty: 1, freezer_id: "f1" }, { ts: ts(2), event: "removed", name: "Glace", qty: 1, freezer_id: "f1" }] }],
+  ["add", { draft: { q: "", qty: 1, unit: "unité", freezer_id: "f1", category: "viande" } }], ["manage", {}], ["freezer", { fzId: "f1" }], ["newfz", {}], ["durations", {}], ["favorites", {}],
+];
+const out = [];
+for (const [name, props] of views) {
+  const view = name.split("-")[0];
+  Object.assign(p, { view, flt: "", freezer: "all", draft: {}, detailId: null, fzId: null, sheet: null, err: "" }, props);
+  p._rendered = null;
+  const r = { name, ok: true, err: "", noLabel: 0, empty: false };
+  try {
+    p._render(true);
+    const root = p.shadowRoot;
+    r.noLabel = [...root.querySelectorAll("button")].filter((b) => !b.textContent.trim() && !b.getAttribute("aria-label")).length; // bouton icône sans nom accessible
+    r.empty = !root.querySelector("main")?.textContent.trim();
+    r.text = root.querySelector("main")?.textContent ?? "";
+    r.chipIcons = root.querySelectorAll(".chip svg").length;
+    r.glyphs = (root.textContent.match(/[☰⏱⚙←＋✕↑↓›▾★☆]/g) || []).length; // glyphes texte remplacés par des SVG
+  } catch (e) { r.ok = false; r.err = e.message; }
+  out.push(r);
+}
+// états vides : liste sans produit
+p.view = "list"; p.flt = ""; p.state = state([]); p._render(true);
+out.push({ name: "list-vide", ok: true, err: "", noLabel: 0, text: p.shadowRoot.querySelector("main").textContent, hasAction: !!p.shadowRoot.querySelector(".empty button[data-v=add]") });
+document.getElementById("out").textContent = "RESULT" + JSON.stringify(out) + "END";
+</script>

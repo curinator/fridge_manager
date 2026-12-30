@@ -114,7 +114,7 @@ Entrée « Appareils » dans la barre latérale (`/fridge-manager`), JS natif sa
 
 ## Développement
 
-- Tests logique : `python3 -m unittest discover -s tests`
+- Tests : `python3 -m unittest discover -s tests` (logique ; `test_panel.py` rend chaque vue du panneau dans Chrome headless, ignoré si aucun navigateur)
 - HA de dev (jamais la prod) :
   `docker run -d --name fridge_manager_dev -p 8123:8123 -e TZ=Europe/Paris -v "$PWD/dev_config:/config" -v "$PWD/dev_media:/media" -v "$PWD/custom_components/fridge_manager:/config/custom_components/fridge_manager" ghcr.io/home-assistant/home-assistant:stable`
   (`dev_config/` est ignoré par git ; y mettre `default_config:` dans `configuration.yaml`). Changement Python : `docker restart fridge_manager_dev`.
