@@ -3,7 +3,7 @@
 Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congélateurs et réfrigérateurs (un « appareil » = l'un ou l'autre ; les clés et services internes gardent le mot `freezer`). Licence MIT (`LICENSE`) ; les données Open Food Facts restent sous ODbL et la table Ciqual sous CC BY 4.0 (voir plus bas).
 
 - Version 0.1.0. HA 2024.12 minimum (`hacs.json`).
-- À faire : scan code-barres (reporté), test du panneau dans l'app Companion.
+- À faire : test du panneau dans l'app Companion.
 
 ## Installation
 
@@ -44,6 +44,7 @@ Intégration Home Assistant (custom) pour gérer le contenu de plusieurs congél
 - `fridge_manager/list` : état complet.
 - `fridge_manager/subscribe` : état complet poussé à chaque changement et à minuit (heure HA, pour les statuts de péremption).
 - `fridge_manager/search` : aliments frais Ciqual (5 max, en premier) puis produits OFF ; `ciqual_only: true` exclut OFF (autocomplétion du champ Nom).
+- `fridge_manager/barcode` : `code` (8 à 14 chiffres) → `{hit}` (produit OFF exact ou `null`, même forme qu'un résultat de `search`). Le panneau scanne via `BarcodeDetector` (Chrome) ou, à défaut (Firefox, Safari), via zxing-wasm 3.1.9 embarqué dans `panel/vendor/zxing/` (chargé à la demande, ~1 Mo ; wrapper MIT, zxing-cpp Apache-2.0). Caméra : HTTPS ou `localhost` requis, sinon le bouton Scanner est masqué.
 - `fridge_manager/history` : `limit` (200 par défaut, 2000 max), non inclus dans `subscribe`.
 
 ## Aliments frais (Ciqual)

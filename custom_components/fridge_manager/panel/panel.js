@@ -99,9 +99,17 @@ button.outline{background:transparent;border:1px solid var(--error-color,#c00);c
 label{display:block;margin:12px 0 4px;font-size:13px;color:var(--secondary-text-color)}
 input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
 input:not([type=checkbox],[type=radio]),select{min-height:48px;border-color:color-mix(in srgb,var(--secondary-text-color) 45%,transparent)}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}.row.frm{align-items:flex-end}
-.grp{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--secondary-text-color);margin:20px 0 0;padding-top:12px;border-top:1px solid var(--divider-color)}
-.photo{display:block;max-width:100%;max-height:40vh;margin:0 auto 12px;border-radius:8px;object-fit:contain}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{padding:4px 10px;border-radius:16px}.chips button:has(img){display:inline-flex;align-items:center;gap:8px;text-align:left}.chips button img{width:32px;height:32px;object-fit:cover;border-radius:4px;flex:none}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}.row>button:not(.ib,.star){min-height:48px}.fav{display:flex;align-items:center;gap:12px;min-height:44px}.fav input{width:22px;height:22px;flex:none}.chips:empty{margin:0}
+#scanov{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}#scanov .vw{position:relative;max-width:100%;max-height:70%;display:flex}#scanov video{max-width:100%;max-height:100%}#scanov .frame{position:absolute;left:15%;top:30%;width:70%;height:40%;border:2px solid #fff;border-radius:8px;pointer-events:none}#scanov button{min-height:48px;min-width:140px}.row.frm{align-items:flex-end}
+.grp{font-size:17px;font-weight:600;margin:24px 0 0}
+.find{background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color));border-radius:12px;padding:12px}.find h2{margin:16px 0 4px}.find #res .sg{margin-bottom:0}
+.scanbtn{width:100%;min-height:56px;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:600}
+.pv{display:flex;align-items:center;gap:12px;margin-top:12px}.pv .photo{width:72px;height:72px;margin:0;flex:none}
+.stor{margin-top:24px;padding:0 12px 12px;border-radius:12px;background:color-mix(in srgb,var(--kc) 10%,var(--card-background-color))}.stor .grp{margin-top:0;padding-top:14px}
+.acts.bot{position:sticky;bottom:0;margin:20px -16px 0;padding:12px 16px;background:linear-gradient(transparent,var(--primary-background-color) 24%);z-index:3}.acts.bot:has(>:nth-child(2)){flex-direction:row}.acts.bot>*{flex:1}
+main:has(.acts.bot){padding-bottom:0}main:has(~.toast) .acts.bot{padding-bottom:84px}main:has(input:not([type=date],[type=checkbox]):focus) .acts.bot{position:static}
+.find .sec{background:var(--card-background-color)}.find h2{font-size:13px;font-weight:600;color:var(--secondary-text-color)}.fav{font-size:15px;color:var(--primary-text-color)}.fav input{accent-color:var(--primary-color)}
+.photo{display:block;max-width:100%;max-height:40vh;margin:0 auto 12px;border-radius:8px;object-fit:contain}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{min-height:40px;padding:8px 14px;border-radius:16px}.chips button:has(img){display:inline-flex;align-items:center;gap:8px;text-align:left}.chips button img{width:32px;height:32px;object-fit:cover;border-radius:4px;flex:none}
 .err{background:var(--error-color,#c00);color:#fff;padding:10px;border-radius:8px;margin:8px 0}
 .empty{text-align:center;color:var(--secondary-text-color);padding:32px 0}
 h2{font-size:16px;margin:16px 0 4px}
@@ -139,6 +147,7 @@ class FridgeManagerPanel extends HTMLElement {
   _pop = (e) => {
     const fm = e.state?.fm;
     if (!fm || !this.state) return; // entrée d'une autre page HA : on laisse HA gérer
+    if (this._stream) { this._stopScan(); history.forward(); return; } // retour pendant le scan : ferme seulement l'overlay
     this.view = fm.view; this.detailId = fm.detailId ?? null; this.fzId = fm.fzId ?? null; this._depth = fm.i;
     this.sheet = null; this.err = "";
     if (this.view !== "add") { this.draft = {}; this.results = null; this.nameSug = []; }
@@ -150,7 +159,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (view === "detail" && this.draft.edit_id) this.detailId = this.draft.edit_id;
     this.view = view; this.draft = {}; this.results = null; this.nameSug = []; this.err = ""; this._rendered = null; this._render(true);
   }
-  disconnectedCallback() { window.removeEventListener("popstate", this._pop); if (this._unsub) { this._unsub(); this._unsub = null; this._hass = null; } }
+  disconnectedCallback() { this._stopScan(); window.removeEventListener("popstate", this._pop); if (this._unsub) { this._unsub(); this._unsub = null; this._hass = null; } }
 
   async _subscribe() {
     this._unsub = await this._hass.connection.subscribeMessage((s) => { this.state = s; this._render(); }, { type: "fridge_manager/subscribe" });
@@ -183,8 +192,9 @@ class FridgeManagerPanel extends HTMLElement {
     this._rendered = this.view;
     const fzTitle = s.freezers.find((f) => f.id === this.fzId)?.name || "Appareil";
     const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Appareils", history: "Historique", detail: "Détail du produit", move: "Déplacer le produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouvel appareil", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
-    const back = this.view !== "list" ? `<button data-a="back">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
+    const back = this.view !== "list" ? `<button data-a="back" aria-label="Retour">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
     const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage" aria-label="Paramètres">⚙</button>` : "";
+    if (this._stream) this._stopScan(); // l'overlay est détruit par le rendu : couper la caméra
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${esc(title)}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
     this.shadowRoot.querySelectorAll("img[data-fb]").forEach((img) => img.addEventListener("error", () => { if (img.src !== img.dataset.fb) img.src = img.dataset.fb; }, { once: true })); // repli .400 → .100 sans JS en ligne (XSS)
     this._bind();
@@ -373,20 +383,19 @@ class FridgeManagerPanel extends HTMLElement {
     const today = new Date().toLocaleDateString("sv-SE");
     const off = s.off;
     const editing = !!d.edit_id;
-    const search = editing ? "" : `<div class="row"><input id="q" placeholder="Rechercher un produit" aria-label="Rechercher un produit" enterkeyhint="search" value="${esc(d.q)}"><button class="ib sec" id="qreset" data-a="qreset" aria-label="Effacer la recherche" ${d.q || this.results ? "" : "hidden"}>✕</button><button data-a="search">Chercher</button></div><div id="res">${this._hits()}</div>${off.state === "ready" ? "" : '<div class="s">Open Food Facts non installé : seuls les fruits et légumes frais sont proposés (⚙ Paramètres pour télécharger la base).</div>'}`;
+    const search = editing ? "" : `<section class="find"><div class="row"><input id="q" placeholder="Rechercher un produit" aria-label="Rechercher un produit" enterkeyhint="search" value="${esc(d.q)}"><button class="ib sec" id="qreset" data-a="qreset" aria-label="Effacer la recherche" ${d.q || this.results ? "" : "hidden"}>✕</button><button class="sec" data-a="search">Chercher</button></div>${this._canScan() ? `<button data-a="scan" class="scanbtn">${svg('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M8 9v6M12 9v6M16 9v6"/>', 22)}Scanner un code-barres</button>` : ""}<div id="res">${this._hits()}</div>${off.state === "ready" ? "" : '<div class="s">Open Food Facts non installé : seuls les fruits et légumes frais sont proposés (⚙ Paramètres pour télécharger la base).</div>'}${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}</section>`;
     const unitOpts = [...new Set(["unité", "paquet", "portion", "bac", d.unit])].filter(Boolean).map((u) => `<option ${u === (d.unit || "unité") ? "selected" : ""}>${esc(u)}</option>`).join("");
-    const rm = d.image ? `<button class="sec" data-a="rmimg" style="display:block;margin:0 auto 12px;min-height:44px">Retirer l'image</button>` : "";
-    return `${this._photo(d.image)}${rm}${search}${favs && !editing ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}
-      <label for="name">Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
+    const pv = d.image ? `<div class="pv">${this._photo(d.image)}<button class="sec" data-a="rmimg" style="min-height:44px">Retirer l'image</button></div>` : "";
+    return `${search}
+      <h2 class="grp">Produit</h2>${pv}<label for="name">Nom</label><input id="name" value="${esc(d.name)}" autocomplete="off"><div id="nsug" class="chips">${editing ? "" : this._nameSug()}</div>
       <label for="brand">Marque</label><input id="brand" value="${esc(d.brand)}" placeholder="Optionnel">
       <label for="category">Catégorie</label><select id="category">${catOpts}</select>
       <div class="row frm"><div>${d.left ? `<label for="left">Reste dans l'unité</label><select id="left">${[1, 2, 3].map((q) => `<option value="${q}" ${q === d.left ? "selected" : ""}>${QF[q]}</option>`).join("")}</select>` : `<label for="qty">Quantité</label><div class="step"><button type="button" class="sec" data-a="qminus" aria-label="Retirer 1" >−</button><input id="qty" type="number" min="1" value="${d.qty || 1}" ><button type="button" class="sec" data-a="qplus" aria-label="Ajouter 1" >+</button></div>`}</div><div style="flex:0 0 120px"><label for="unit">Unité</label><select id="unit">${unitOpts}</select></div></div>
-      <h2 class="grp">Stockage</h2>
+      <section class="stor kc ${kindOf(s, fz)}"><h2 class="grp">Stockage</h2>
       <div class="row frm"><div><label for="freezer">Appareil</label><select id="freezer">${fzOpts}</select></div><div><label for="location">${kz.Loc}</label><select id="location">${locOpts}</select></div></div>
-      <h2 class="grp">Dates</h2>
-      <div class="row frm"><div><label for="frozen">${kz.stored}</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label for="expires">Expire le ${editing ? "" : "(vide = auto)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div>
-      ${editing ? "" : '<label><input id="savefav" type="checkbox" style="width:auto"> Ajouter aux favoris</label>'}
-      <div class="acts" style="margin-top:20px"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" style="background:transparent" data-a="back">Annuler</button>' : ""}</div>`;
+      <div class="row frm"><div><label for="frozen">${kz.stored}</label><input id="frozen" type="date" value="${d.frozen_on || today}"></div><div><label for="expires">Expire le ${editing ? "" : "(auto si vide)"}</label><input id="expires" type="date" value="${d.expires_on || ""}"></div></div></section>
+      ${editing ? "" : '<label class="fav"><input id="savefav" type="checkbox"> Ajouter aux favoris</label>'}
+      <div class="acts bot"><button data-a="save">${editing ? "Enregistrer" : "Ajouter le produit"}</button>${editing ? '<button class="sec" style="background:transparent" data-a="back">Annuler</button>' : ""}</div>`;
   }
 
   _manage(s) {
@@ -573,6 +582,8 @@ class FridgeManagerPanel extends HTMLElement {
         else if (a === "dup") { const i = s.items.find((x) => x.id === id); this.draft = { image: i.image, unit: i.unit, name: i.name, brand: i.brand, category: i.category, qty: i.qty, freezer_id: i.freezer_id, location_id: i.location_id || "" }; this.view = "add"; this._rendered = null; this._render(true); }
         else if (a === "fav") { const f = s.favorites.find((x) => x.id === id); this.draft = { ...this._readDraft(), q: "", name: f.name, brand: f.brand, category: f.category, image: f.image }; this.results = null; this.nameSug = []; this._rendered = null; this._render(true); }
         else if (a === "search") await this._search();
+        else if (a === "scan") await this._scan();
+        else if (a === "scancancel") this._stopScan();
         else if (a === "rmimg") { this.draft = { ...this._readDraft(), image: "" }; this._rendered = null; this._render(true); }
         else if (a === "qreset") { clearTimeout(this._deb); this.draft.q = ""; this.results = null; const q = $("#q"); q.value = ""; $("#res").innerHTML = ""; el.hidden = true; q.focus(); }
         else if (a === "nclose") { this._nseq = (this._nseq || 0) + 1; this.nameSug = []; $("#nsug").innerHTML = ""; }
@@ -669,6 +680,67 @@ class FridgeManagerPanel extends HTMLElement {
     this.results = query.trim().length >= 2 || res.length ? res : null;
     const box = this.shadowRoot.querySelector("#res");
     if (box) { box.innerHTML = this._hits(); this._bind(); }
+  }
+  _canScan() { return !!navigator.mediaDevices?.getUserMedia; }
+  // BarcodeDetector natif (Chrome) sinon zxing-wasm embarqué (Firefox, Safari), chargé à la demande
+  async _detector() {
+    if ("BarcodeDetector" in window) {
+      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+      return async (video) => (await det.detect(video))[0]?.rawValue;
+    }
+    const base = new URL("vendor/zxing/", import.meta.url);
+    const zx = await import(new URL("es/reader/index.js", base).href);
+    zx.setZXingModuleOverrides({ locateFile: (f, prefix) => (f.endsWith(".wasm") ? new URL(f, base).href : prefix + f) });
+    const cv = document.createElement("canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
+    return async (video) => {
+      if (!video.videoWidth) return undefined;
+      cv.width = video.videoWidth; cv.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+      return (await zx.readBarcodes(ctx.getImageData(0, 0, cv.width, cv.height), { formats: ["EAN-13", "EAN-8", "UPC-A", "UPC-E"], maxNumberOfSymbols: 1 }))[0]?.text;
+    };
+  }
+  _stopScan() {
+    this._scanning = false; this._scanBusy = false;
+    this._stream?.getTracks().forEach((t) => t.stop()); this._stream = null;
+    const ov = this.shadowRoot.querySelector("#scanov");
+    if (ov) { ov.remove(); this.shadowRoot.querySelector("[data-a=scan]")?.focus(); }
+  }
+  async _scan() {
+    if (this._scanBusy) return; // double appui pendant la demande de permission
+    this._scanBusy = true;
+    this.draft = this._readDraft(); this.err = "";
+    const fail = (msg) => { this._stopScan(); this.err = msg; this._rendered = null; this._render(true); };
+    try { this._stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
+    catch (e) { return fail(e.name === "NotAllowedError" ? "Autorisez l'accès à la caméra pour scanner." : e.name === "NotFoundError" ? "Aucune caméra détectée." : "Caméra indisponible."); }
+    const ov = document.createElement("div");
+    ov.id = "scanov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Scanner un code-barres");
+    ov.innerHTML = '<div class="vw"><video playsinline muted></video><div class="frame"></div></div><div class="s" id="scanmsg" role="status" style="color:#fff">Chargement du lecteur…</div><button data-a="scancancel">Annuler</button>';
+    ov.onkeydown = (e) => { if (e.key === "Escape") this._stopScan(); };
+    this.shadowRoot.appendChild(ov); this._bind();
+    ov.querySelector("button").focus();
+    const video = ov.querySelector("video");
+    video.srcObject = this._stream; await video.play().catch(() => {});
+    let detect;
+    try { detect = await this._detector(); }
+    catch (e) { console.warn("fridge_manager: lecteur de code-barres", e); if (ov.isConnected) fail("Lecteur de code-barres indisponible."); return; }
+    if (!ov.isConnected) return; // annulé pendant le chargement
+    ov.querySelector("#scanmsg").textContent = "Visez le code-barres";
+    this._scanning = true;
+    while (this._scanning) {
+      let code;
+      try { code = await detect(video); } catch (e) { /* image pas prête */ }
+      if (code) { this._stopScan(); await this._barcode(code); return; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  async _barcode(code) {
+    this.draft = this._readDraft(); this.err = "";
+    code = String(code || "").trim();
+    let hit = null;
+    try { hit = (await this._hass.callWS({ type: "fridge_manager/barcode", code })).hit; } catch (e) { this.err = e.message || String(e); }
+    if (hit) this.draft = { ...this.draft, q: "", name: hit.name, brand: hit.brand, category: hit.category, image: hit.image };
+    else if (!this.err) { this._flash(this.state.off.state === "ready" ? `Code ${code} introuvable dans Open Food Facts` : `Code ${code} inconnu : base Open Food Facts non installée`); }
+    this.results = null; this.nameSug = []; this._rendered = null; this._render(true);
   }
   async _search() {
     this.draft = this._readDraft();

@@ -188,6 +188,25 @@ def _query(db_path: str, sql: str, params: tuple) -> list[tuple]:
         return _conn[0].execute(sql, params).fetchall()
 
 
+def _hit(c: str, n: str, brand: str, q: str, t: str, i: str, g: str, st: str) -> dict[str, Any]:
+    return {
+        "code": c, "name": n, "brand": brand, "quantity": q, "quantities": [q.strip()] if q.strip() else [],
+        "category": category_from_tags(t), "image": i,
+        "generic": g if g.strip().lower() != n.strip().lower() else "", "store": st, "subcategory": _subcategory(t),
+    }
+
+
+def lookup(db_path: str, code: str) -> dict[str, Any] | None:
+    """Produit d'un code-barres exact (EAN/UPC), même forme qu'un résultat de `search`."""
+    if not re.fullmatch(r"\d{8,14}", code) or not os.path.exists(db_path):
+        return None
+    rows = _query(db_path, "select code, name, brand, qty, cat, img, generic, stores from p where code = ?", (code,))
+    if not rows:
+        return None
+    c, n, b, q, t, i, g, st = rows[0]
+    return _hit(c, n, b.split(",")[0].strip(), q, t, i, g, st)
+
+
 def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
     tokens = [t for t in re.findall(r"\w+", query.lower()) if len(t) >= 2][:6]  # 1 caractère = scan de toute la base (~600 ms)
     if not tokens or not os.path.exists(db_path):
@@ -223,11 +242,7 @@ def search(db_path: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
         if len(out) >= cap:
             continue
         rel[key] = named((c, n, b))
-        out[key] = {
-            "code": c, "name": n, "brand": brand, "quantity": q, "quantities": [q.strip()] if q.strip() else [],
-            "category": category_from_tags(t), "image": i,
-            "generic": g if g.strip().lower() != n.strip().lower() else "", "store": st, "subcategory": _subcategory(t),
-        }
+        out[key] = _hit(c, n, brand, q, t, i, g, st)
     # Pertinence (tokens trouvés dans le nom/la marque) d'abord, puis ordre alphabétique (sans accents ni casse)
     return [r for _, r in sorted(out.items(), key=lambda kv: (-rel[kv[0]], norm(kv[1]["name"])))]
 

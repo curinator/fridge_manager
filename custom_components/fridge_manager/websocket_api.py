@@ -69,6 +69,13 @@ async def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         connection.send_result(msg["id"], await manager.async_search(msg["query"], msg["ciqual_only"]))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "fridge_manager/barcode", vol.Required("code"): str})
+@websocket_api.async_response
+async def ws_barcode(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if (manager := _manager(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], {"hit": await manager.async_lookup(msg["code"])})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "fridge_manager/history", vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=2000))})
 @callback
 def ws_history(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -80,4 +87,5 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_search)
+    websocket_api.async_register_command(hass, ws_barcode)
     websocket_api.async_register_command(hass, ws_history)

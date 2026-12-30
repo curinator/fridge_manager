@@ -164,5 +164,27 @@ class OffDbRankingTest(unittest.TestCase):
         self.assertEqual(offdb.status(self.db)["state"], "missing")
 
 
+class OffLookupTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.dir.name, "off.db")
+        offdb.build_from_lines(tsv(["3017620422003", "Pâte à tartiner", "Nutella,Ferrero", "400 g", "en:spreads", "en:france", "http://i/n.jpg", "", "500", "", ""]), self.db)
+
+    def tearDown(self):
+        offdb._close_shared()
+        self.dir.cleanup()
+
+    def test_lookup_known_code(self):
+        r = offdb.lookup(self.db, "3017620422003")
+        self.assertEqual((r["name"], r["brand"], r["code"]), ("Pâte à tartiner", "Nutella", "3017620422003"))
+        self.assertEqual(r, offdb.search(self.db, "tartiner")[0])
+
+    def test_lookup_unknown_invalid_or_missing_db(self):
+        self.assertIsNone(offdb.lookup(self.db, "3017620422004"))
+        self.assertIsNone(offdb.lookup(self.db, "1' or '1'='1"))
+        self.assertIsNone(offdb.lookup(self.db, "123"))
+        self.assertIsNone(offdb.lookup(os.path.join(self.dir.name, "none.db"), "3017620422003"))
+
+
 if __name__ == "__main__":
     unittest.main()

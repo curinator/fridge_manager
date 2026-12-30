@@ -84,6 +84,9 @@ class Manager:
 
         return await self.hass.async_add_executor_job(run)
 
+    async def async_lookup(self, code: str) -> dict[str, Any] | None:
+        return await self.hass.async_add_executor_job(offdb.lookup, self.off_path, code)
+
     def off_is_stale(self) -> bool:
         """Vrai si la base existe mais date de plus de OFF_MAX_AGE_DAYS (le premier téléchargement reste manuel)."""
         return self.off["state"] == "ready" and time.time() - self._mtime() > OFF_MAX_AGE_DAYS * 86400
