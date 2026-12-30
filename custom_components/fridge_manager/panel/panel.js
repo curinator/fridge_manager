@@ -10,6 +10,13 @@ const KINDS = {
 };
 // Icônes par type : flocon (congélateur), porte de frigo ; la teinte (--kc) ne porte jamais seule la distinction
 const svg = (d, n) => `<svg class="ki" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  back: '<path d="M19 12H5M12 5l-7 7 7 7"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>', down: '<path d="M12 5v14M5 12l7 7 7-7"/>', chev: '<path d="M9 6l6 6-6 6"/>', chevd: '<path d="M6 9l6 6 6-6"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>', starf: '<path fill="currentColor" d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>',
+  soon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', over: '<path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.5"/>',
+};
 const KICON = { freezer: (n = 22) => svg('<path d="M12 2v20M4.2 7l15.6 10M4.2 17L19.8 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>', n), fridge: (n = 22) => svg('<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M5 10h14M9 6v1.5M9 13v3"/>', n) };
 const kindOf = (s, fid) => (s.freezers.find((f) => f.id === fid)?.kind === "fridge" ? "fridge" : "freezer");
 const K = (s, fid) => KINDS[kindOf(s, fid)];
@@ -45,6 +52,7 @@ const fuzzy = (t, hay) => {
   const k = t.length >= 7 ? 2 : 1;
   return hay.split(/\s+/).some((w) => [t.length - 1, t.length, t.length + 1].some((L) => dist(t, w.slice(0, L)) <= k));
 };
+const chipIc = (cls) => (cls === "soon" || cls === "over" ? svg(I[cls], 12) : ""); // l'état ne repose pas que sur la couleur
 const days = (iso, today) => Math.round((new Date(iso + "T00:00") - new Date(today + "T00:00")) / 864e5);
 
 const STYLE = `
@@ -59,7 +67,7 @@ button.danger{background:var(--error-color,#c00)}
 button.ico{padding:6px 10px}
 header button{min-width:44px;min-height:44px;color:inherit;background:color-mix(in srgb,currentColor 18%,transparent)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:0 24px 8px 0;mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
-.tabs button{white-space:nowrap;flex:none}.tabs button.on{outline:2px solid var(--primary-color);outline-offset:-2px}button:focus-visible{outline-offset:-2px}
+.tabs button{white-space:nowrap;flex:none}.tabs button.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}.tabs button.on .ki{color:inherit}button:focus-visible{outline-offset:-2px}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px;margin:8px 0;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
 .ripple{position:absolute;border-radius:50%;background:currentColor;opacity:.25;transform:scale(0);animation:rp .5s ease-out forwards;pointer-events:none}@keyframes rp{to{transform:scale(1);opacity:0}}
 .ib{width:44px;height:44px;padding:0;flex:none;font-size:18px;display:flex;align-items:center;justify-content:center}.ib:disabled{opacity:.35}
@@ -74,32 +82,32 @@ header button{min-width:44px;min-height:44px;color:inherit;background:color-mix(
 .sg img{width:40px;height:40px;object-fit:cover;border-radius:6px;flex:none}.sg .tx{display:flex;flex-direction:column;min-width:0}.t1{font-weight:600}.t2{font-size:13px;color:var(--secondary-text-color)}.t3{font-size:12px;color:var(--secondary-text-color)}.starm{color:#ffc107;margin-right:4px}.bar{height:6px;border-radius:3px;background:var(--divider-color,#444);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--primary-color);transition:width .5s}.star{width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--secondary-text-color);font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center}.star.on{color:#ffc107}.fltr{margin-bottom:8px}
 .n{font-weight:600}.s{font-size:13px;color:var(--secondary-text-color)}
 .fz{background:var(--card-background-color);border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
-.kc{--kc:#6db7f5}.kc.fridge{--kc:#8ee6c0}.fzh{background:color-mix(in srgb,var(--kc) 16%,var(--card-background-color))}.fzh .ki{color:var(--kc);flex:none}.fzh .kt{color:var(--secondary-text-color)}.tabs .ki{color:var(--kc,currentColor);vertical-align:-3px;margin-right:6px}.fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
+.kc{--kc:color-mix(in srgb,#6db7f5 55%,var(--primary-text-color))}.kc.fridge{--kc:color-mix(in srgb,#8ee6c0 55%,var(--primary-text-color))}.fzh{background:color-mix(in srgb,var(--kc) 16%,var(--card-background-color))}.fzh .ki{color:var(--kc);flex:none}.fzh .kt{color:var(--secondary-text-color)}.tabs .ki{color:var(--kc,currentColor);vertical-align:-3px;margin-right:6px}.fzh{display:flex;align-items:center;gap:12px;padding:14px 16px}.fzh h2{margin:0;font-size:17px}.fzh .chip{margin:0}
 button.dr{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-radius:0;background:var(--secondary-background-color);color:var(--primary-text-color);text-align:left;font-weight:500;border-top:1px solid var(--divider-color)}
 .dr .cnt{font-size:12px;font-weight:400;padding:2px 10px;border-radius:10px;background:var(--divider-color)}
 .dr .arr{transition:transform .15s}.dr.shut .arr{transform:rotate(-90deg)}
-.it{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--divider-color)}
+.it{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--divider-color)}
 .it[data-a]{cursor:pointer}
 .th{width:48px;height:48px;border-radius:8px;flex:none;object-fit:cover;background:var(--secondary-background-color);color:var(--secondary-text-color);font-size:24px;display:flex;align-items:center;justify-content:center}
-button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}.lnk>.chip{display:inline-block}
-.chip{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
+button.lnk{flex:1;min-width:0;padding:0;background:none;color:inherit;text-align:left;border-radius:0}.lnk>span{display:block}.lnk>.s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lnk>.chip{display:inline-block}
+.chip{display:inline-block;white-space:nowrap;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 16%,transparent)}
 .qty{display:flex;align-items:stretch;flex:none;border-radius:10px;overflow:hidden;background:var(--secondary-background-color)}
-.qty .q{width:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
+.qty .q{width:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}
 .qty .q .ki{color:var(--secondary-text-color);margin-bottom:2px}.qty .q b{font-size:24px;line-height:1}.qty .q span{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
-.qty button{width:48px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
+.qty button{min-width:44px;padding:0 8px;min-height:56px;border-radius:0;font-size:16px;font-weight:600}
 .qcard{display:flex;align-items:center;gap:16px;padding:16px}.qcard>div{flex:1}.qcard .qb{flex:none;display:flex;flex-direction:column;gap:8px}.qcard{background:color-mix(in srgb,var(--primary-color) 14%,var(--card-background-color))}.qcard>div>.s:first-child{font-size:15px;font-weight:600;color:var(--primary-text-color);margin-bottom:4px}.qcard button{min-height:56px;padding:0 20px;font-size:17px;font-weight:700;border-radius:12px}
 .big{font-size:48px;font-weight:700;line-height:1}
-.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--divider-color)}.kv:first-child{border-top:0}.kv .chip{margin:0 0 0 8px}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--divider-color)}.kv:first-child{border-top:0}.kv .chip{margin:0 0 0 8px}.kv>.s{white-space:nowrap}
 .acts{display:flex;flex-direction:column;gap:10px}.acts button{min-height:48px;font-size:16px;font-weight:500}
 button.outline{background:transparent;border:1px solid var(--error-color,#c00);color:var(--error-color,#c00)}
 .step{display:flex;gap:6px}.step button{width:48px;flex:none;font-size:22px;padding:0}.step input{text-align:center;font-size:24px;font-weight:700;padding:0}
 .toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;min-height:52px;border-radius:10px;background:var(--primary-text-color);color:var(--primary-background-color);box-shadow:0 4px 16px rgba(0,0,0,.4);z-index:5}
 .toast span{flex:1;font-size:14px}.toast button{min-height:44px;font-weight:700;text-transform:uppercase}
-.exp{color:var(--success-color,#2a2)}.soon{color:var(--warning-color,#e80)}.over{color:var(--error-color,#c00);font-weight:600}
+.chip.exp{color:color-mix(in srgb,var(--success-color,#2a2) 55%,var(--primary-text-color))}.chip.soon{color:color-mix(in srgb,var(--warning-color,#e80) 45%,var(--primary-text-color))}.chip.over{color:color-mix(in srgb,var(--error-color,#c00) 70%,var(--primary-text-color))}.chip .ki{vertical-align:-2px;margin-right:4px}.exp{color:var(--success-color,#2a2)}.soon{color:var(--warning-color,#e80)}.over{color:var(--error-color,#c00);font-weight:600}
 label{display:block;margin:12px 0 4px;font-size:13px;color:var(--secondary-text-color)}
 input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}
 input:not([type=checkbox],[type=radio]),select{min-height:48px;border-color:color-mix(in srgb,var(--secondary-text-color) 45%,transparent)}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:0 0 auto}.row>button:not(.ib,.star){min-height:48px}.fav{display:flex;align-items:center;gap:12px;min-height:44px}.fav input{width:22px;height:22px;flex:none}.chips:empty{margin:0}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}.row>button{flex:0 0 auto}.row>button:not(.ib,.star){min-height:48px}.fav{display:flex;align-items:center;gap:12px;min-height:44px}.fav input{width:22px;height:22px;flex:none}.chips:empty{margin:0}
 #scanov{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}#scanov .vw{position:relative;max-width:100%;max-height:70%;display:flex}#scanov video{max-width:100%;max-height:100%}#scanov .frame{position:absolute;left:15%;top:30%;width:70%;height:40%;border:2px solid #fff;border-radius:8px;pointer-events:none}#scanov button{min-height:48px;min-width:140px}.row.frm{align-items:flex-end}
 .grp{font-size:17px;font-weight:600;margin:24px 0 0}
 .find{background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color));border-radius:12px;padding:12px}.find h2{margin:16px 0 4px}.find #res .sg{margin-bottom:0}
@@ -192,17 +200,17 @@ class FridgeManagerPanel extends HTMLElement {
     this._rendered = this.view;
     const fzTitle = s.freezers.find((f) => f.id === this.fzId)?.name || "Appareil";
     const title = this.view === "add" && this.draft.edit_id ? "Modifier le produit" : { list: "Appareils", history: "Historique", detail: "Détail du produit", move: "Déplacer le produit", add: "Ajouter un produit", manage: "Paramètres", freezer: fzTitle, newfz: "Nouvel appareil", durations: "Durées de conservation", favorites: "Favoris" }[this.view];
-    const back = this.view !== "list" ? `<button data-a="back" aria-label="Retour">←</button>` : this._narrow ? `<button data-a="menu">☰</button>` : "";
-    const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">⏱</button><button data-a="go" data-v="manage" aria-label="Paramètres">⚙</button>` : "";
+    const back = this.view !== "list" ? `<button data-a="back" aria-label="Retour">${svg(I.back, 24)}</button>` : this._narrow ? `<button data-a="menu" aria-label="Menu">${svg(I.menu, 24)}</button>` : "";
+    const acts = this.view === "list" ? `<button data-a="hist" aria-label="Historique">${svg(I.hist, 24)}</button><button data-a="go" data-v="manage" aria-label="Paramètres">${svg(I.gear, 24)}</button>` : "";
     if (this._stream) this._stopScan(); // l'overlay est détruit par le rendu : couper la caméra
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${esc(title)}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">＋</button>' : ""}${this._sheet(s)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><header>${back}<h1>${esc(title)}</h1>${acts}</header><main>${this.err ? `<div class="err">${esc(this.err)}</div>` : ""}${this["_" + this.view](s)}</main>${this._toast()}${this.view === "list" ? '<button class="fab" data-a="go" data-v="add" aria-label="Ajouter un produit">' + svg(I.plus, 28) + '</button>' : ""}${this._sheet(s)}`;
     this.shadowRoot.querySelectorAll("img[data-fb]").forEach((img) => img.addEventListener("error", () => { if (img.src !== img.dataset.fb) img.src = img.dataset.fb; }, { once: true })); // repli .400 → .100 sans JS en ligne (XSS)
     this._bind();
   }
 
   _list(s) {
     const tabs = [{ id: "all", name: "Tous" }, ...s.freezers].map((f) => `<button class="sec ${this.freezer === f.id ? "on" : ""}" data-a="fz" data-id="${f.id}">${f.id !== "all" ? `<span class="kc ${kindOf(s, f.id)}">${KICON[kindOf(s, f.id)](16)}</span>` : ""}${esc(f.name)}</button>`).join("");
-    return `<div class="row fltr"><input id="flt" type="search" placeholder="Filtrer les produits" aria-label="Filtrer les produits" value="${esc(this.flt)}"><button class="ib sec" id="fltreset" data-a="fltreset" aria-label="Réinitialiser le filtre" ${this._filtered() ? "" : "hidden"}>✕</button></div><div class="tabs">${tabs}</div><div id="lst">${this._cards(s)}</div>`;
+    return `<div class="row fltr"><input id="flt" type="search" placeholder="Filtrer les produits" aria-label="Filtrer les produits" value="${esc(this.flt)}"><button class="ib sec" id="fltreset" data-a="fltreset" aria-label="Réinitialiser le filtre" ${this._filtered() ? "" : "hidden"}>${svg(I.x, 20)}</button></div><div class="tabs">${tabs}</div><div id="lst">${this._cards(s)}</div>`;
   }
 
   _filtered() { return !!this.flt.trim() || this.freezer !== "all"; }
@@ -222,13 +230,13 @@ class FridgeManagerPanel extends HTMLElement {
         .filter((g) => g.items.length);
       const drawers = groups.map((g) => {
         const shut = this.closed.has(g.id) && !toks.length; // un filtre actif déplie tout
-        return `<button class="dr ${shut ? "shut" : ""}" data-a="tgl" data-id="${g.id}" aria-expanded="${!shut}"><span class="arr">▾</span><span style="flex:1">${esc(g.name)}</span><span class="cnt">${g.items.length}</span></button>${shut ? "" : g.items.map((i) => this._row(i, s)).join("")}`;
+        return `<button class="dr ${shut ? "shut" : ""}" data-a="tgl" data-id="${g.id}" aria-expanded="${!shut}"><span class="arr">${svg(I.chevd, 18)}</span><span style="flex:1">${esc(g.name)}</span><span class="cnt">${g.items.length}</span></button>${shut ? "" : g.items.map((i) => this._row(i, s)).join("")}`;
       }).join("");
       const kd = kindOf(s, f.id);
       return `<section class="fz kc ${kd}"><div class="fzh">${KICON[kd](24)}<div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="s kt">${K(s, f.id).Name} · ${items.length} produit${items.length > 1 ? "s" : ""}</div></div>${urgent ? `<span class="chip soon">${urgent} à consommer</span>` : ""}</div>${drawers || '<div class="empty">Vide.</div>'}</section>`;
     }).join("");
-    if (!s.items.length) return '<div class="empty">Aucun produit.</div>';
-    return cards.trim() ? cards : '<div class="empty">Aucun résultat.</div>';
+    if (!s.items.length) return '<div class="empty">Aucun produit.<p><button data-a="go" data-v="add">Ajouter un produit</button></p></div>';
+    return cards.trim() ? cards : '<div class="empty">Aucun résultat.<p><button class="sec" data-a="fltreset">Réinitialiser le filtre</button></p></div>';
   }
 
   _row(i, s) {
@@ -237,7 +245,7 @@ class FridgeManagerPanel extends HTMLElement {
     const when = d < 0 ? `périmé depuis ${-d} j` : d === 0 ? "expire aujourd'hui" : `dans ${d} j`;
     const th = i.image ? `<img class="th" src="${esc(i.image)}" alt="">` : `<span class="th">${CAT_ICONS[i.category] || CAT_ICONS.autre}</span>`;
     const meta = [i.brand, CAT_LABELS[i.category], i.left ? "Entamé" : "", i.thawed ? "Décongelé" : ""].filter(Boolean).join(" · ");
-    return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${when}</span></button>
+    return `<div class="it" data-a="detail" data-id="${i.id}">${th}<button class="lnk" data-a="detail" data-id="${i.id}"><span class="n">${esc(i.name)}</span><span class="s">${esc(meta)}</span><span class="chip ${cls}">${chipIc(cls)}${when}</span></button>
       <div class="qty"><div class="q">${unitIcon(i.unit)}<b>${i.left ? QF[i.left] : i.qty}</b><span>${esc(unitOf(i))}</span></div>${i.left ? `<button style="font-size:14px" data-a="use" data-id="${i.id}" aria-label="Terminer ce qui reste">Finir</button>` : `<button data-a="use" data-id="${i.id}" aria-label="Consommer 1">−1</button>`}</div></div>`;
   }
 
@@ -250,12 +258,12 @@ class FridgeManagerPanel extends HTMLElement {
     const kv = (k, v) => `<div class="kv"><span class="s">${k}</span><span>${v}</span></div>`;
     const fav = !!this._favOf(s, i);
     return `${this._photo(i.image)}<div class="row" style="align-items:flex-start"><div style="min-width:0"><h2 style="font-size:22px;margin:4px 0">${esc(i.name)}</h2><div class="s">${esc([i.brand, CAT_LABELS[i.category]].filter(Boolean).join(" · "))}</div></div>
-      <button class="star ${fav ? "on" : ""}" data-a="favtoggle" data-id="${i.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}">${fav ? "★" : "☆"}</button></div>
+      <button class="star ${fav ? "on" : ""}" data-a="favtoggle" data-id="${i.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}">${svg(fav ? I.starf : I.star, 26)}</button></div>
       ${i.left
         ? `<div class="card qcard"><div><div class="s">Reste dans l'unité</div><span class="big">${QF[i.left]}</span> <span class="s">${esc(unitOf(i))}</span><div class="bar"><i style="width:${i.left * 25}%"></i></div></div><div class="qb"><button data-a="use" data-id="${i.id}">Tout finir</button></div></div>`
         : `<div class="card qcard"><div><div class="s">Quantité en stock</div><span class="big">${i.qty}</span> <span class="s">${esc(unitOf(i))}</span></div><div class="qb"><button data-a="use" data-id="${i.id}">Consommer −1</button><button data-a="more" data-id="${i.id}">Ajouter +1</button></div></div>`}
       <div class="card"><div class="s" style="margin-bottom:8px">${i.left ? "Consommer une part" : "Entamer une unité : part consommée"}</div><div class="row">${[1, 2, 3].filter((q) => q < (i.left || 4)).map((q) => `<button class="sec" style="flex:1;min-height:56px;font-size:22px;font-weight:700" data-a="part" data-q="${q}" data-id="${i.id}" aria-label="Consommer ${QF[q]}">−${QF[q]}</button>`).join("")}</div></div>
-      <div class="card" style="padding:0">${kv("Appareil", esc(name(s.freezers, i.freezer_id)))}${kv(K(s, i.freezer_id).Loc, esc(name(s.locations, i.location_id)))}${kv(K(s, i.freezer_id).stored, frDate(i.frozen_on))}${i.thawed ? kv("Décongelé", "Ne pas recongeler") : ""}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${when}</span>`)}</div>
+      <div class="card" style="padding:0">${kv("Appareil", esc(name(s.freezers, i.freezer_id)))}${kv(K(s, i.freezer_id).Loc, esc(name(s.locations, i.location_id)))}${kv(K(s, i.freezer_id).stored, frDate(i.frozen_on))}${i.thawed ? kv("Décongelé", "Ne pas recongeler") : ""}${kv("Expire le", `${frDate(i.expires_on)}<span class="chip ${cls}">${chipIc(cls)}${when}</span>`)}</div>
       <div class="acts"><button class="sec" data-a="edit" data-id="${i.id}">Modifier</button><button class="sec" data-a="dup" data-id="${i.id}">Dupliquer</button><button class="sec" data-a="mvopen" data-id="${i.id}">Déplacer</button><button class="outline" data-a="del" data-id="${i.id}">Supprimer</button></div>`;
   }
 
@@ -284,7 +292,7 @@ class FridgeManagerPanel extends HTMLElement {
     if (!this.history) return '<div class="empty">Chargement…</div>';
     if (!this.history.length) return '<div class="empty">Aucun événement.</div>';
     const fz = Object.fromEntries(s.freezers.map((f) => [f.id, f.name]));
-    const kind = { added: ["+", "Ajouté", "exp"], consumed: ["−", "Consommé", "soon"], adjusted: ["±", "Ajusté", ""], removed: ["✕", "Supprimé", "over"] };
+    const kind = { added: ["+", "Ajouté", "exp"], consumed: ["−", "Consommé", "soon"], adjusted: ["±", "Ajusté", ""], removed: [svg(I.x, 18), "Supprimé", "over"] };
     let day = "";
     return this.history.map((e) => {
       const t = new Date(e.ts), d = t.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
@@ -383,7 +391,7 @@ class FridgeManagerPanel extends HTMLElement {
     const today = new Date().toLocaleDateString("sv-SE");
     const off = s.off;
     const editing = !!d.edit_id;
-    const search = editing ? "" : `<section class="find"><div class="row"><input id="q" placeholder="Rechercher un produit" aria-label="Rechercher un produit" enterkeyhint="search" value="${esc(d.q)}"><button class="ib sec" id="qreset" data-a="qreset" aria-label="Effacer la recherche" ${d.q || this.results ? "" : "hidden"}>✕</button><button class="sec" data-a="search">Chercher</button></div>${this._canScan() ? `<button data-a="scan" class="scanbtn">${svg('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M8 9v6M12 9v6M16 9v6"/>', 22)}Scanner un code-barres</button>` : ""}<div id="res">${this._hits()}</div>${off.state === "ready" ? "" : '<div class="s">Open Food Facts non installé : seuls les fruits et légumes frais sont proposés (⚙ Paramètres pour télécharger la base).</div>'}${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}</section>`;
+    const search = editing ? "" : `<section class="find"><div class="row"><input id="q" placeholder="Rechercher un produit" aria-label="Rechercher un produit" enterkeyhint="search" value="${esc(d.q)}"><button class="ib sec" id="qreset" data-a="qreset" aria-label="Effacer la recherche" ${d.q || this.results ? "" : "hidden"}>${svg(I.x, 20)}</button><button class="sec" data-a="search">Chercher</button></div>${this._canScan() ? `<button data-a="scan" class="scanbtn">${svg('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M8 9v6M12 9v6M16 9v6"/>', 22)}Scanner un code-barres</button>` : ""}<div id="res">${this._hits()}</div>${off.state === "ready" ? "" : '<div class="s">Open Food Facts non installé : seuls les fruits et légumes frais sont proposés (Paramètres pour télécharger la base).</div>'}${favs ? `<h2>Favoris</h2><div class="chips">${favs}</div>` : ""}</section>`;
     const unitOpts = [...new Set(["unité", "paquet", "portion", "bac", d.unit])].filter(Boolean).map((u) => `<option ${u === (d.unit || "unité") ? "selected" : ""}>${esc(u)}</option>`).join("");
     const pv = d.image ? `<div class="pv">${this._photo(d.image)}<button class="sec" data-a="rmimg" style="min-height:44px">Retirer l'image</button></div>` : "";
     return `${search}
@@ -405,20 +413,20 @@ class FridgeManagerPanel extends HTMLElement {
     const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
     const cards = s.freezers.map((f, k) => {
       const nl = s.locations.filter((l) => l.freezer_id === f.id).length, ni = s.items.filter((i) => i.freezer_id === f.id).length;
-      return `<div class="card fzc"><div class="go" data-a="fzopen" data-id="${f.id}"><div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${K(s, f.id).Name} · ${plural(nl, K(s, f.id).loc)} · ${plural(ni, "produit")}</div></div><span class="s">›</span></div>
-        <div style="display:flex;flex-direction:column;gap:4px"><button class="ib sec" data-a="fzup" data-id="${f.id}" aria-label="Monter ${esc(f.name)}" ${k === 0 ? "disabled" : ""}>↑</button><button class="ib sec" data-a="fzdown" data-id="${f.id}" aria-label="Descendre ${esc(f.name)}" ${k === s.freezers.length - 1 ? "disabled" : ""}>↓</button></div></div>`;
+      return `<div class="card fzc"><div class="go" data-a="fzopen" data-id="${f.id}"><div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${K(s, f.id).Name} · ${plural(nl, K(s, f.id).loc)} · ${plural(ni, "produit")}</div></div><span class="s">${svg(I.chev, 20)}</span></div>
+        <div style="display:flex;flex-direction:column;gap:4px"><button class="ib sec" data-a="fzup" data-id="${f.id}" aria-label="Monter ${esc(f.name)}" ${k === 0 ? "disabled" : ""}>${svg(I.up, 20)}</button><button class="ib sec" data-a="fzdown" data-id="${f.id}" aria-label="Descendre ${esc(f.name)}" ${k === s.freezers.length - 1 ? "disabled" : ""}>${svg(I.down, 20)}</button></div></div>`;
     }).join("");
     const nmod = Object.keys(s.durations).filter((c) => s.durations[c] !== s.default_durations[c]).length + Object.keys(s.durations_fridge).filter((c) => s.durations_fridge[c] !== s.default_durations_fridge[c]).length;
     return `${offBlock}<h2>Appareils</h2>${cards}<p><button data-a="addfzpage" style="width:100%;min-height:48px">Ajouter un appareil</button></p>
-      <h2>Conservation</h2><div class="card fzc"><div class="go" data-a="go" data-v="durations"><div style="flex:1"><div class="n">Durées de conservation</div><div class="s">${plural(Object.keys(s.durations).length, "catégorie")} · ${nmod} modifiée${nmod > 1 ? "s" : ""}</div></div><span class="s">›</span></div></div>
-      <div class="card fzc"><div class="go" data-a="go" data-v="favorites"><div style="flex:1"><div class="n">Favoris</div><div class="s">${plural(s.favorites.length, "favori")}</div></div><span class="s">›</span></div></div>`;
+      <h2>Conservation</h2><div class="card fzc"><div class="go" data-a="go" data-v="durations"><div style="flex:1"><div class="n">Durées de conservation</div><div class="s">${plural(Object.keys(s.durations).length, "catégorie")} · ${nmod} modifiée${nmod > 1 ? "s" : ""}</div></div><span class="s">${svg(I.chev, 20)}</span></div></div>
+      <div class="card fzc"><div class="go" data-a="go" data-v="favorites"><div style="flex:1"><div class="n">Favoris</div><div class="s">${plural(s.favorites.length, "favori")}</div></div><span class="s">${svg(I.chev, 20)}</span></div></div>`;
   }
 
   _favorites(s) {
     if (!s.favorites.length) return '<div class="empty">Aucun favori.<br><span class="s">Ajoutez-en depuis le détail d\'un produit ou à l\'ajout.</span></div>';
     const rows = s.favorites.map((f) => {
       const th = f.image ? `<img class="th" src="${esc(f.image)}" alt="">` : `<span class="th">${CAT_ICONS[f.category] || CAT_ICONS.autre}</span>`;
-      return `<div class="it">${th}<div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${esc([f.brand, CAT_LABELS[f.category]].filter(Boolean).join(" · "))}</div></div><button class="ib danger" data-a="favdel" data-id="${f.id}" aria-label="Supprimer ${esc(f.name)}">✕</button></div>`;
+      return `<div class="it">${th}<div style="flex:1;min-width:0"><div class="n">${esc(f.name)}</div><div class="s">${esc([f.brand, CAT_LABELS[f.category]].filter(Boolean).join(" · "))}</div></div><button class="ib danger" data-a="favdel" data-id="${f.id}" aria-label="Supprimer ${esc(f.name)}">${svg(I.x, 20)}</button></div>`;
     }).join("");
     return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>`;
   }
@@ -430,13 +438,13 @@ class FridgeManagerPanel extends HTMLElement {
     const rows = locs.map((l, k) => {
       const n = s.items.filter((i) => i.location_id === l.id).length;
       return `<div class="dw"><input data-ch="locname" data-id="${l.id}" value="${esc(l.name)}" aria-label="Nom (${K1.loc})"><div class="r2"><span class="s">${n} produit${n > 1 ? "s" : ""}</span>
-        <button class="ib sec" data-a="locup" data-id="${l.id}" aria-label="Monter ${esc(l.name)}" ${k === 0 ? "disabled" : ""}>↑</button><button class="ib sec" data-a="locdown" data-id="${l.id}" aria-label="Descendre ${esc(l.name)}" ${k === locs.length - 1 ? "disabled" : ""}>↓</button>
-        <button class="ib danger" data-a="locdel" data-id="${l.id}" aria-label="Supprimer ${esc(l.name)}">✕</button></div></div>`;
+        <button class="ib sec" data-a="locup" data-id="${l.id}" aria-label="Monter ${esc(l.name)}" ${k === 0 ? "disabled" : ""}>${svg(I.up, 20)}</button><button class="ib sec" data-a="locdown" data-id="${l.id}" aria-label="Descendre ${esc(l.name)}" ${k === locs.length - 1 ? "disabled" : ""}>${svg(I.down, 20)}</button>
+        <button class="ib danger" data-a="locdel" data-id="${l.id}" aria-label="Supprimer ${esc(l.name)}">${svg(I.x, 20)}</button></div></div>`;
     }).join("");
     return `<label>Nom</label><input data-ch="fzname" data-id="${f.id}" value="${esc(f.name)}">
       <label for="fzkind">Type</label><select id="fzkind" data-ch="fzkind" data-id="${f.id}" ${ni ? "disabled" : ""}>${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === kindOf(s, f.id) ? "selected" : ""}>${v.Name}</option>`).join("")}</select>${ni ? '<div class="s">Le type ne peut changer que si l\'appareil est vide.</div>' : ""}
       <div class="s" style="margin-top:6px">Enregistré automatiquement · ${locs.length} ${K1.loc}${locs.length > 1 ? "s" : ""} · ${ni} produit${ni > 1 ? "s" : ""}</div>
-      <h2>${K1.Loc}s</h2><div class="card" style="padding:0;overflow:hidden">${rows}<div class="dw"><div class="row"><input data-newloc="${f.id}" placeholder="${K1.newLoc}" aria-label="${K1.newLoc}"><button class="ib" data-a="addloc" data-id="${f.id}" aria-label="${K1.addLoc}">＋</button></div></div></div>
+      <h2>${K1.Loc}s</h2><div class="card" style="padding:0;overflow:hidden">${rows}<div class="dw"><div class="row"><input data-newloc="${f.id}" placeholder="${K1.newLoc}" aria-label="${K1.newLoc}"><button class="ib" data-a="addloc" data-id="${f.id}" aria-label="${K1.addLoc}">${svg(I.plus, 24)}</button></div></div></div>
       <p style="margin-top:20px"><button class="outline" style="width:100%;min-height:48px" data-a="fzdel" data-id="${f.id}" ${s.freezers.length < 2 ? "disabled" : ""}>Supprimer cet appareil</button></p>
       <div class="s" style="text-align:center">${s.freezers.length < 2 ? "Impossible de supprimer le dernier appareil." : ni ? `${ni > 1 ? `Les ${ni} produits devront être déplacés.` : "Le produit devra être déplacé."}` : ""}</div>`;
   }
@@ -781,7 +789,7 @@ class FridgeManagerPanel extends HTMLElement {
   }
   _nameSug() {
     if (!this.nameSug?.length) return "";
-    return `<button class="ib sec" data-a="nclose" aria-label="Masquer les suggestions">✕</button>` + this.nameSug.map((f, i) => `<button class="sec" data-a="npick" data-i="${i}">${f.fav ? '<span class="starm">★</span>' : ""}${f.image ? `<img src="${esc(f.image)}" alt="" loading="lazy">` : ""}${esc(f.name)}${f.brand ? " · " + esc(f.brand) : ""}</button>`).join("");
+    return `<button class="ib sec" data-a="nclose" aria-label="Masquer les suggestions">${svg(I.x, 20)}</button>` + this.nameSug.map((f, i) => `<button class="sec" data-a="npick" data-i="${i}">${f.fav ? '<span class="starm">★</span>' : ""}${f.image ? `<img src="${esc(f.image)}" alt="" loading="lazy">` : ""}${esc(f.name)}${f.brand ? " · " + esc(f.brand) : ""}</button>`).join("");
   }
   _readDraft() {
     const v = (id) => this.shadowRoot.querySelector(id)?.value ?? "";
